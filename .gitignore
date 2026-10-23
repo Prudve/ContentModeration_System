@@ -1,0 +1,126 @@
+# ==============================================================================
+# Byte-compiled / optimized / DLL files
+# ==============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+app/__pycache__/
+
+# ==============================================================================
+# Virtual Environments (Windows & Unix)
+# ==============================================================================
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+bin/
+include/
+lib/
+lib64/
+Scripts/
+pyvenv.cfg
+
+# ==============================================================================
+# Model Checkpoints & Large Training Artifacts (>100MB)
+# ==============================================================================
+# Training output checkpoints (can be multiple gigabytes)
+training/results/
+checkpoint-*/
+*.pt
+*.pth
+optimizer.pt
+scheduler.pt
+
+# Note on trained model weights (model/model.safetensors is ~314MB):
+# GitHub rejects any single file > 100MB.
+# Ignored by default to prevent failed pushes. Use Git LFS or external drive to distribute:
+*.safetensors
+
+# ==============================================================================
+# Model Training Datasets & CSV Files
+# ==============================================================================
+# Training and evaluation dataset CSV files (e.g., train.csv ~66MB, test_chat.csv, etc.)
+model/data/*.csv
+
+# Ignore model tokenizer and configuration artifacts
+model/vocab.json
+model/merges.txt
+model/tokenizer.json
+model/tokenizer_config.json
+model/special_tokens_map.json
+model/config.json
+model/training_args.bin
+
+# ==============================================================================
+# Repomix (AI Code Packing)
+# ==============================================================================
+repomix-output.*
+repomix-output/
+repomix-instruction.md
+
+# ==============================================================================
+# Local Caches & Downloads
+# ==============================================================================
+.cache/
+.easyocr/
+.huggingface/
+downloads/
+
+# ==============================================================================
+# Jupyter Notebooks
+# ==============================================================================
+.ipynb_checkpoints/
+*-checkpoint.ipynb
+
+# ==============================================================================
+# IDEs and Code Editors
+# ==============================================================================
+# VS Code
+.vscode/
+*.code-workspace
+tempCodeRunnerFile.py
+app/tempCodeRunnerFile.py
+**/tempCodeRunnerFile.py
+
+# JetBrains / PyCharm
+.idea/
+*.iml
+
+# General Editor Backups
+*.swp
+*.swo
+*~
+*.bak
+
+# ==============================================================================
+# Operating System Files (Windows & macOS)
+# ==============================================================================
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# ==============================================================================
+# Secrets and Environment Variables
+# ==============================================================================
+.env
+.env.*
+!.env.example
+
+# ==============================================================================
+# Logs & Testing
+# ==============================================================================
+*.log
+.pytest_cache/
+.coverage
+htmlcov/
+
+.repomixignore

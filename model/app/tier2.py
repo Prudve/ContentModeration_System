@@ -1,0 +1,55 @@
+import time
+from pathlib import Path
+import torch
+from transformers import AutoModelForSequenceClassification, AutoTokenizer, pipeline
+
+# 1. Hardware Definition
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+torch.set_num_threads(4)
+
+MODEL_DIR = Path(__file__).resolve().parent.parent
+
+tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR)
+
+# 2. Push Toxicity Model to GPU
+model = AutoModelForSequenceClassification.from_pretrained(MODEL_DIR).to(device)
+model.eval()
+
+# 3. Push Sentiment Pipeline to GPU (device=0 maps to the first CUDA device)
+sentiment_analyzer = pipeline(
+    "sentiment-analysis",
+    model="cardiffnlp/twitter-roberta-base-sentiment-latest",
+    top_k=3,
+    device=0 if torch.cuda.is_available() else -1
+)
+
+LABEL_ORDER = ['toxic', 'severe_toxic', 'obscene', 'threat', 'insult', 'identity_hate']
+
+def evaluate_tier2(text: str) -> tuple[dict, dict, int]:
+    t_start = time.time()
+
+    # 4. Push Input Tensors to GPU
+    inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=128).to(device)
+    
+    with torch.no_grad():
+        logits = model(**inputs).logits
+        probs = torch.sigmoid(logits).squeeze().tolist()
+
+    if not isinstance(probs, list):
+        probs = [probs]
+
+    all_scores = {label: round(float(prob), 4) for label, prob in zip(LABEL_ORDER, probs)}
+    
+    scores = {
+        label: all_scores[label]
+        for label in ['toxic', 'threat', 'insult', 'identity_hate']
+    }
+
+    raw_sentiment = sentiment_analyzer(text)[0]
+    sentiment = {
+        item['label'].lower(): round(float(item['score']), 4)
+        for item in raw_sentiment
+    }
+
+    latency_ms = int((time.time() - t_start) * 1000)
+    return scores, sentiment, latency_ms
