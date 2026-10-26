@@ -4,7 +4,7 @@ from app.ocr import extract_text_from_image
 from app.tier1 import check_tier1
 from app.tier2 import evaluate_tier2
 
-# Thresholds determined from validation PR curves (P >= 0.90 for block)
+# Thresholds: aligned with ConMod policy matrix (Toxic reject >= 0.99, review >= 0.50)
 THRESHOLDS = {
     "toxic": {"block": 0.99, "review": 0.50},
     "threat": {"block": 0.950, "review": 0.50},

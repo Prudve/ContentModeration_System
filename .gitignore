@@ -124,3 +124,14 @@ $RECYCLE.BIN/
 htmlcov/
 
 .repomixignore
+
+# ==============================================================================
+# Java Discord Platform Build, Uploads & Archives
+# ==============================================================================
+discord_platform/bin/
+discord_platform/uploads/
+*.class
+.vs/
+*.zip
+ContentModeration_System/
+

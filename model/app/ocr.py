@@ -2,9 +2,14 @@ import io
 import easyocr
 from PIL import Image
 
-# Initialize the reader once globally (downloads weights on first run)
-# Using ['en'] for English. Uses CPU by default, but will use your RTX 4060 if CUDA is configured.
-reader = easyocr.Reader(['en'])
+_reader = None
+
+def get_reader():
+    global _reader
+    if _reader is None:
+        _reader = easyocr.Reader(['en'])
+    return _reader
+
 
 def extract_text_from_image(image_bytes: bytes) -> str | None:
     if not image_bytes:
@@ -24,7 +29,7 @@ def extract_text_from_image(image_bytes: bytes) -> str | None:
         img_array = np.array(image)
 
         # Read text
-        results = reader.readtext(img_array)
+        results = get_reader().readtext(img_array)
 
         # Filter by confidence >= 0.4 and join
         valid_texts = [text for (bbox, text, prob) in results if prob >= 0.4]

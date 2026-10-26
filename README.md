@@ -253,12 +253,414 @@ Once started, open your browser and navigate to:
 
 | Interface | URL | Description |
 | :--- | :--- | :--- |
+| **Discord Clone UI** | [http://localhost:8080/](http://localhost:8080/) | Authentic Discord messaging clone in Java (OOP). Features live text & image posting, AutoMod threshold enforcement, audit logs, and test presets. |
 | **Moderated Chat** | [http://127.0.0.1:8000/](http://127.0.0.1:8000/) | Live chat shell. Messages are moderated in real time. Supports image uploads for OCR analysis. |
 | **Moderator Dashboard** | [http://127.0.0.1:8000/dashboard](http://127.0.0.1:8000/dashboard) | Human-in-the-loop queue. Review, approve, or reject flagged borderline messages. |
 | **Interactive API Docs** | [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) | Swagger UI for exploring and testing API endpoints. |
 | **Alternative API Docs** | [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc) | ReDoc interface for API specifications. |
 
 ---
+
+### Running the Java Discord Platform
+
+The Discord clone is implemented in **Java 24** using Object-Oriented Programming (OOP) with domain models, strategy patterns, a thread-safe in-memory message store, and real-time SSE streaming.
+
+#### Quick Start:
+Run the Windows batch launcher:
+```cmd
+run_discord.bat
+```
+Or via PowerShell:
+```powershell
+.\run_discord.ps1
+```
+
+Once running, navigate to **[http://localhost:8080/](http://localhost:8080/)**.
+- **No login required**: Customize your display name and avatar color directly from the bottom-left user panel.
+- **Channel Switching**: Navigate seamlessly between `#general`, `#ai-discussion`, `#memes-and-media`, and `#🛡️-moderation-logs`.
+- **Media Pass-Through**: Attach and post images freely (unmoderated pass-through policy) with instant thumbnail preview and full-size image viewer.
+- **AutoMod Drop**: Messages meeting or exceeding the reject threshold are blocked from posting, an in-line AutoMod alert is shown only to the sender, and an audit incident is logged to `#🛡️-moderation-logs`.
+- **Review Holding**: Messages falling into the review threshold range are held and routed directly to the **Moderator Review Queue** for admin inspection via the JavaFX Desktop Application.
+- **Quick Test Presets**: Below the chat input, click quick preset pills to immediately test Clean, Review, Insult Block, Threat Block, Toxic Block, Phishing Fast-Path, or Attach Sample Image.
+
+---
+
+## Data Flow Architecture: End-to-End Discord & JavaFX Review Pipeline
+
+The ConMod platform coordinates an end-to-end multi-tier pipeline connecting the web-based Discord messaging client, the Java OOP backend server, the deep learning classification model, and the standalone **JavaFX Moderator Desktop Application** downloaded by administrators.
+
+### 1. Architectural Diagram
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                       DISCORD CLIENT (WEB BROWSER)                                     │
+│  - Real-time text and media messaging                                                                  │
+│  - Dynamic channel switching (#general, #ai-discussion, #memes-and-media, #🛡️-moderation-logs)         │
+│  - No login required (custom display name & avatar color)                                              │
+│  - Clyde-style AutoMod blocked alert cards & review pending holding notices                            │
+└───────────────────────────────────┬───────────────────────────────────▲────────────────────────────────┘
+                                    │ HTTP POST /api/channels/messages  │ SSE Stream /api/events
+                                    │ (content, author, attachment)     │ (message_created, review_resolved)
+                                    ▼                                   │
+┌───────────────────────────────────────────────────────────────────────┴────────────────────────────────┐
+│                                 JAVA DISCORD SERVER (com.conmod.discord.Main)                          │
+│                                                                                                        │
+│  ┌───────────────────────────────┐        ┌─────────────────────────┐        ┌───────────────────────┐ │
+│  │      DiscordHttpServer        │        │     MessageService      │        │ ModerationQueueService│ │
+│  │  - REST & SSE Handlers        │───────►│  - Workflow coordinator │───────►│  - In-memory holding  │ │
+│  │  - Lightweight HTTP Server    │        │  - Decision enforcement│        │  - Status tracking    │ │
+│  └───────────────────────────────┘        └───────────┬─────────────┘        └───────────────────────┘ │
+└───────────────────────────────────────────────────────┼────────────────────────────────────────────────┘
+                                                        │
+                                                        ▼
+                            ┌───────────────────────────────────────────────────────┐
+                            │      IModerationService (Composite Strategy)          │
+                            │  Primary:  Python FastAPI ML Pipeline (/api/moderate) │
+                            │  Fallback: LocalRuleEngineFallback (Zero downtime)    │
+                            └───────────────────────────┬───────────────────────────┘
+                                                        │
+                                                        ▼
+                            ┌───────────────────────────────────────────────────────┐
+                            │         Calibrated Multi-Tier Policy Decision         │
+                            │  Category      | Accept  | Review       | Reject      │
+                            │  Toxic         | < 0.50  | 0.50 - 0.989 | >= 0.990    │
+                            │  Threat        | < 0.50  | 0.50 - 0.949 | >= 0.950    │
+                            │  Insult        | < 0.50  | 0.50 - 0.943 | >= 0.944    │
+                            │  Identity Hate | < 0.50  | 0.50 - 0.949 | >= 0.950    │
+                            └───────┬───────────────────┬───────────────────┬───────┘
+                                    │                   │                   │
+                  [ ACCEPT (< 0.50) ]                   │                   [ REJECT (>= Block Threshold) ]
+                                    │                   │                   │
+                                    ▼                   │                   ▼
+                     Post to Channel (#general)         │            Drop Message Permanently
+                     Broadcast via SSE to Clients       │            Sender gets Clyde-Style Alert
+                                                        │            Log incident to #🛡️-moderation-logs
+                                                        ▼
+                                           [ REVIEW (0.50 <= score < Block) ]
+                                                        │
+                                                        ├─────────────────────────────────────────┐
+                                                        ▼                                         ▼
+                                        Hold in ModerationQueueService               Notify Sender:
+                                        Status: PENDING_REVIEW                       "Held for Moderator Review"
+                                        Broadcast SSE event: "review_queued"
+                                                        │
+                                                        ▼
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                              JAVAFX MODERATOR DESKTOP APPLICATION (ADMIN)                              │
+│                                                                                                        │
+│  - Downloaded and run natively by Administrators / Moderators on Windows / macOS / Linux               │
+│  - Connects to http://localhost:8080/api/events (SSE) to receive real-time review items               │
+│  - Modern Discord Dark Theme UI with split-pane layout:                                                │
+│      * Left: Real-time Pending Review Queue Table with severity badges & timestamps                    │
+│      * Right Top: Deep AI Score Breakdown Card (Toxic, Threat, Insult, Hate meters)                   │
+│      * Right Bottom: Action Toolbar: [ ✅ APPROVE (A) ]  [ 🛑 REJECT (R) ]  [ ⚠️ WARN USER ]           │
+│  - Submits decisions to http://localhost:8080/api/moderation/review                                    │
+└───────────────────────────────────┬────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    │ HTTP POST /api/moderation/review
+                                    │ { "reviewId": "...", "action": "APPROVE" | "REJECT", "note": "..." }
+                                    ▼
+       ┌───────────────────────────────────────────────────────────────────────────┐
+       │                               DECISION OUTCOME                            │
+       │                                                                           │
+       │  If APPROVED:                                                             │
+       │    1. Message status updated to APPROVED.                                 │
+       │    2. Message posted to target Discord channel (#general).                │
+       │    3. Broadcasted via SSE (message_created) to all Discord web clients.   │
+       │    4. Logged to #🛡️-moderation-logs: "✅ [Moderator Approved] By Admin"    │
+       │    5. SSE event "review_resolved" emitted to Desktop App.                 │
+       │                                                                           │
+       │  If REJECTED:                                                             │
+       │    1. Message status updated to REJECTED (permanently discarded).         │
+       │    2. Logged to #🛡️-moderation-logs: "🛑 [Moderator Rejected] By Admin"    │
+       │    3. SSE event "review_resolved" emitted to Desktop App.                 │
+       └───────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### 2. Backend Endpoints for the JavaFX Desktop Application
+
+The Java Discord Platform exposes dedicated, lightweight REST and SSE streaming endpoints specifically designed for the JavaFX Desktop Moderator client:
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/moderation/queue?status=PENDING` | Returns JSON list of all pending messages awaiting moderator review. Also supports `?status=ALL` or `?status=RESOLVED`. |
+| `POST` | `/api/moderation/review` | Actions a review item (`APPROVE` or `REJECT`) with optional moderator notes. |
+| `GET` | `/api/moderation/stats` | Returns real-time metrics: scanned, allowed, flagged, blocked, pending review count, and approved/rejected counts. |
+| `GET` | `/api/thresholds` | Returns the calibrated moderation matrix thresholds and active image pass-through policies. |
+| `GET` | `/api/channels/messages?channelId=ch-logs` | Fetches historical moderation audit logs. |
+| `GET` | `/api/events` | Server-Sent Events (SSE) stream broadcasting `review_queued`, `review_resolved`, and `message_created` events in real time. |
+
+#### Example: Review Queue Item Payload (`GET /api/moderation/queue`)
+```json
+{
+  "count": 1,
+  "pendingCount": 1,
+  "approvedCount": 2,
+  "rejectedCount": 1,
+  "items": [
+    {
+      "id": "rev-932a7f81",
+      "channelId": "ch-general",
+      "channelName": "general",
+      "submittedAt": 1793015480000,
+      "formattedSubmittedAt": "2026-10-26 17:35:20",
+      "status": "PENDING",
+      "reviewedAt": 0,
+      "reviewedBy": null,
+      "reviewNote": null,
+      "message": {
+        "id": "msg-932a7f81",
+        "channelId": "ch-general",
+        "content": "Shut up you annoying fool, get out of here.",
+        "timestamp": 1793015480000,
+        "formattedTime": "05:35 pm",
+        "status": "PENDING_REVIEW",
+        "author": {
+          "id": "user-borderline",
+          "username": "BorderlineUser",
+          "avatarColor": "#FEE75C"
+        }
+      },
+      "verdict": {
+        "status": "REVIEW",
+        "displayName": "Moderator Review",
+        "latencyMs": 2,
+        "tier": "fallback_engine",
+        "violationDetails": "Insult: 0.7250 in [0.50, 0.9440) (Review Threshold)",
+        "scores": {
+          "toxic": 0.025,
+          "threat": 0.015,
+          "insult": 0.725,
+          "identity_hate": 0.012
+        }
+      }
+    }
+  ]
+}
+```
+
+#### Example: Submit Review Action (`POST /api/moderation/review`)
+**Request**:
+```json
+{
+  "reviewId": "rev-932a7f81",
+  "action": "APPROVE",
+  "moderator": "Admin_Alex",
+  "note": "Acceptable in current context"
+}
+```
+**Response**:
+```json
+{
+  "success": true,
+  "action": "APPROVE",
+  "item": {
+    "id": "rev-932a7f81",
+    "status": "APPROVED",
+    "reviewedAt": 1793015500000,
+    "reviewedBy": "Admin_Alex",
+    "reviewNote": "Acceptable in current context"
+  }
+}
+```
+
+---
+
+## Prompt for Building the JavaFX Moderator Desktop Application
+
+Below is the complete, comprehensive specification prompt that can be provided to an AI developer or software engineering team to construct the standalone **JavaFX Moderator Desktop Application**:
+
+````markdown
+# PROMPT: JavaFX Content Moderation Desktop Application (ConMod Admin Cockpit)
+
+You are an expert Java Desktop Architect specializing in JavaFX 21+, reactive asynchronous architecture, and professional UI/UX design.
+
+### Objective
+Create a standalone, native desktop application in JavaFX named **ConMod Admin Cockpit**. The application will be downloaded and executed by platform administrators to monitor, inspect, and moderate flagged Discord messages in real-time.
+
+### Target Backend
+The desktop app connects to the ConMod Java Messaging Platform running at:
+`http://localhost:8080` (Configurable in application settings).
+
+### Technology Stack
+- **Language**: Java 21+ / Java 24
+- **UI Framework**: JavaFX 21+ (ControlsFX, Ikonli FontAwesome/Feather icons)
+- **Networking**: Java Standard `java.net.http.HttpClient` with reactive streaming support for Server-Sent Events (SSE)
+- **JSON Parser**: `com.google.code.gson` or `com.fasterxml.jackson.core`
+- **Build Tool**: Gradle (`build.gradle`) or Maven (`pom.xml`)
+
+---
+
+### Core Functional Requirements
+
+1. **Real-Time Live Review Queue**:
+   - Establish a persistent SSE connection to `http://localhost:8080/api/events`.
+   - Listen for `review_queued` and `review_resolved` events to dynamically update the queue without manual polling.
+   - Fallback automatic polling mechanism (`GET /api/moderation/queue?status=PENDING`) every 5 seconds if SSE connection drops, with auto-reconnect.
+
+2. **Split-Pane Master-Detail Cockpit Layout**:
+   - **Top Dashboard Metrics Bar**:
+     * Counter cards: `Pending Review` (Amber badge), `Total Approved` (Green), `Total Rejected` (Red), `AutoMod Dropped` (Dark Red), and `Backend Status` (Live indicator).
+   - **Left Pane (Master Queue Table)**:
+     * TableView with columns: `Severity Indicator`, `Channel`, `Author`, `Message Snippet`, `Top Violation Score`, `Timestamp`.
+     * Quick filter buttons: `All Pending`, `High Toxicity`, `Threats`, `Insults`, `Identity Hate`.
+     * Live search field to filter by username or content keywords.
+   - **Right Pane (Detail & Inspection Card)**:
+     * Full message preview card displaying author avatar, username, timestamp, and target channel.
+     * If an image attachment exists, render the thumbnail with zoom lightbox modal.
+     * **Multi-Label AI Score Meters**:
+       - Horizontal visual progress bars for each category:
+         * **Toxic**: Score [0.0 - 1.0], Accept < 0.50, Review [0.50, 0.990), Reject >= 0.990
+         * **Threat**: Score [0.0 - 1.0], Accept < 0.50, Review [0.50, 0.950), Reject >= 0.950
+         * **Insult**: Score [0.0 - 1.0], Accept < 0.50, Review [0.50, 0.944), Reject >= 0.944
+         * **Identity Hate**: Score [0.0 - 1.0], Accept < 0.50, Review [0.50, 0.950), Reject >= 0.950
+       - Color coding: Green (< 0.50), Amber ([0.50, Threshold)), Red (>= Threshold).
+       - Inference latency and evaluated pipeline tier badge (`DistilRoBERTa Tier 2` or `Fast-Path Tier 1`).
+   - **Bottom Action Bar**:
+     * `✅ Approve Message (HotKey: Enter or 'A')`:
+       Sends `POST /api/moderation/review` with `action="APPROVE"`. Publishes message to Discord.
+     * `🛑 Reject / Drop (HotKey: Delete or 'R')`:
+       Sends `POST /api/moderation/review` with `action="REJECT"`. Drops message and logs audit event.
+     * `⚠️ Warn User`:
+       Logs an administrative warning.
+     * Optional moderator note text box before submitting action.
+
+3. **Audio & Desktop Notification Alerts**:
+   - Play a subtle notification chime when a new message enters the review queue.
+   - Windows system tray notification: `"[ConMod Alert] New message held for review from @User in #general"`.
+
+4. **Visual Aesthetics (Discord Dark Mode)**:
+   - Window background: `#313338` (Discord primary)
+   - Left Sidebar: `#2B2D31` (Discord secondary)
+   - Header & Cards: `#1E1F22` (Discord darker)
+   - Accent Blurple: `#5865F2`
+   - Success Green: `#57F287`
+   - Danger Red: `#ED4245`
+   - Warning Amber: `#FEE75C`
+   - Modern typography: `Noto Sans`, `Segoe UI`, or system clean sans-serif.
+
+---
+
+### Step-by-Step Implementation Guide & Project Structure
+
+#### Directory Layout:
+```
+conmod-desktop-javafx/
+├── build.gradle (or pom.xml)
+├── src/main/java/com/conmod/desktop/
+│   ├── MainApp.java                   # JavaFX Application entrypoint
+│   ├── controller/
+│   │   ├── MainController.java        # Dashboard & split-pane view controller
+│   │   └── SettingsController.java    # Server URL & notification settings
+│   ├── model/
+│   │   ├── ReviewItemDto.java         # Data model matching backend JSON
+│   │   ├── MessageDto.java            # Message metadata & author
+│   │   ├── ModerationVerdictDto.java  # Category scores & reasons
+│   │   └── SystemStatsDto.java        # Counter metrics
+│   ├── service/
+│   │   ├── ModerationApiClient.java   # HttpClient for REST calls
+│   │   ├── SseEventListener.java      # SSE background listener thread
+│   │   └── AudioNotificationService.java
+│   └── util/
+│       └── Formatters.java
+└── src/main/resources/
+    ├── fxml/
+    │   ├── main_view.fxml
+    │   └── settings_dialog.fxml
+    ├── css/
+    │   └── discord_theme.css
+    └── sounds/
+        └── alert.wav
+```
+
+#### Minimal `pom.xml` Dependencies:
+```xml
+<dependencies>
+    <dependency>
+        <groupId>org.openjfx</groupId>
+        <artifactId>javafx-controls</artifactId>
+        <version>21.0.2</version>
+    </dependency>
+    <dependency>
+        <groupId>org.openjfx</groupId>
+        <artifactId>javafx-fxml</artifactId>
+        <version>21.0.2</version>
+    </dependency>
+    <dependency>
+        <groupId>org.controlsfx</groupId>
+        <artifactId>controlsfx</artifactId>
+        <version>11.2.0</version>
+    </dependency>
+    <dependency>
+        <groupId>com.google.code.gson</groupId>
+        <artifactId>gson</artifactId>
+        <version>2.10.1</version>
+    </dependency>
+</dependencies>
+```
+
+#### Core Service Example (`ModerationApiClient.java`):
+```java
+package com.conmod.desktop.service;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+
+public class ModerationApiClient {
+    private final String baseUrl;
+    private final HttpClient httpClient;
+    private final Gson gson = new Gson();
+
+    public ModerationApiClient(String baseUrl) {
+        this.baseUrl = baseUrl;
+        this.httpClient = HttpClient.newHttpClient();
+    }
+
+    public void approveReview(String reviewId, String moderator, String note) throws Exception {
+        JsonObject body = new JsonObject();
+        body.addProperty("reviewId", reviewId);
+        body.addProperty("action", "APPROVE");
+        body.addProperty("moderator", moderator);
+        body.addProperty("note", note);
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/api/moderation/review"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                .build();
+
+        httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    public void rejectReview(String reviewId, String moderator, String note) throws Exception {
+        JsonObject body = new JsonObject();
+        body.addProperty("reviewId", reviewId);
+        body.addProperty("action", "REJECT");
+        body.addProperty("moderator", moderator);
+        body.addProperty("note", note);
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/api/moderation/review"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                .build();
+
+        httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+}
+```
+
+Implement the above JavaFX application completely to establish full operational synergy with the ConMod Java Discord Platform.
+````
+
+---
+
 
 ## Evaluating the Pipeline
 

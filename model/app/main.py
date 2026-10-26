@@ -16,9 +16,18 @@ MODEL_DIR = Path(__file__).resolve().parent.parent
 if str(MODEL_DIR) not in sys.path:
     sys.path.insert(0, str(MODEL_DIR))
 
-from app.pipeline import moderate
+from fastapi.middleware.cors import CORSMiddleware
+from app.pipeline import moderate, THRESHOLDS
 
 app = FastAPI(title="Moderation Chat Shell")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 FRONTEND_DIR = MODEL_DIR.parent / "frontend"
 
@@ -64,6 +73,27 @@ async def upload_image(file: UploadFile = File(...)):
     result = await loop.run_in_executor(executor, moderate, "[Image Uploaded]", image_bytes)
     
     return {"filename": file.filename, "moderation_result": result}
+    
+class ModerateRequest(BaseModel):
+    text: str = ""
+
+@app.post("/api/moderate")
+async def api_moderate(req: ModerateRequest):
+    loop = asyncio.get_running_loop()
+    result = await loop.run_in_executor(executor, moderate, req.text, None)
+    return result
+
+@app.get("/api/thresholds")
+async def get_thresholds():
+    return {
+        "thresholds": THRESHOLDS,
+        "policy": {
+            "toxic": {"accept": "< 0.50", "review": "0.50 - 0.990", "reject": ">= 0.990"},
+            "threat": {"accept": "< 0.50", "review": "0.50 - 0.950", "reject": ">= 0.950"},
+            "insult": {"accept": "< 0.50", "review": "0.50 - 0.944", "reject": ">= 0.944"},
+            "identity_hate": {"accept": "< 0.50", "review": "0.50 - 0.950", "reject": ">= 0.950"}
+        }
+    }
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
@@ -85,7 +115,11 @@ async def websocket_endpoint(websocket: WebSocket):
             if decision == "allow":
                 await manager.broadcast(f"User: {data}")
             elif decision == "block":
-                await manager.send_personal_message("System 🛑: Your message violated our policies and was removed.", websocket)
+                toxic_score = mod_result.get("scores", {}).get("toxic", 0.0)
+                if toxic_score >= 0.6:
+                    await manager.send_personal_message("System 🛑: Illegal message - Your message violated our policies and was removed.", websocket)
+                else:
+                    await manager.send_personal_message("System 🛑: Your message violated our policies and was removed.", websocket)
             elif decision == "review":
                 await manager.send_personal_message("System ⏳: Your message is pending manual review.", websocket)
                 review_queue.append({
@@ -126,6 +160,10 @@ async def submit_review(msg_id: str, payload: ReviewAction):
     if payload.action == "approve":
         # Broadcast the approved message to the chat
         await manager.broadcast(f"User: {item['text']}")
+    elif payload.action == "remove":
+        # If the moderator rejects it, broadcast as message blocked
+        await manager.broadcast(f"System: Your message was removed. Reason: message blocked by moderator")
+        await manager.broadcast("System 🛑: Your message violated our policies and was removed.")
         
     return {"status": "success", "action": payload.action, "id": msg_id}
 
