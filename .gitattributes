@@ -1,2 +1,4 @@
 # Git LFS tracking for large model weights
 *.safetensors filter=lfs diff=lfs merge=lfs -text
+model/image_model/image_moderation_starter/data_v3/** filter=lfs diff=lfs merge=lfs -text
+model/image_model/image_moderation_starter/checkpoints/*.pt filter=lfs diff=lfs merge=lfs -text
