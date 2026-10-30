@@ -42,7 +42,7 @@ public class Main {
         GuildManager guildManager = new GuildManager();
         EventBroadcaster eventBroadcaster = new EventBroadcaster();
 
-        PythonPipelineClient pythonClient = new PythonPipelineClient("http://127.0.0.1:8000/api/moderate");
+        PythonPipelineClient pythonClient = new PythonPipelineClient("http://127.0.0.1:8000", uploadDir);
         LocalRuleEngineFallback fallbackEngine = new LocalRuleEngineFallback();
         CompositeModerationService moderationService = new CompositeModerationService(pythonClient, fallbackEngine);
 
@@ -87,8 +87,8 @@ public class Main {
         System.out.println("   - Threat:        Accept < 0.50 | Review [0.50, 0.950) | Reject >= 0.950");
         System.out.println("   - Insult:        Accept < 0.50 | Review [0.50, 0.944) | Reject >= 0.944");
         System.out.println("   - Identity hate: Accept < 0.50 | Review [0.50, 0.950) | Reject >= 0.950");
-        System.out.println("   - Image Policy:  Free pass-through (Unmoderated)");
-        System.out.println(" Python Model Endpoint: http://127.0.0.1:8000/api/moderate");
+        System.out.println("   - Image Policy:  V3 classifier + OCR + review fallback");
+        System.out.println(" Python Model Endpoint: http://127.0.0.1:8000/api/moderate/{text,image}");
         System.out.println(" Server URL:            http://localhost:" + port);
         System.out.println("================================================================================");
     }

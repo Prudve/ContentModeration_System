@@ -5,166 +5,281 @@ import com.conmod.discord.model.EvaluationStatus;
 import com.conmod.discord.model.ModerationCategory;
 import com.conmod.discord.model.ModerationVerdict;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Duration;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Moderation client that communicates directly with the Python ConMod FastAPI server.
- * Evaluates the returned semantic scores against the policy matrix thresholds.
- */
+/** Java gateway for the Python V3 moderation service. */
 public class PythonPipelineClient implements IModerationService {
-    private final String endpointUrl;
+    private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
+    private static final Pattern FIELD_STRING = Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"");
+    private final URI textEndpoint;
+    private final URI imageEndpoint;
+    private final Path uploadDir;
     private final HttpClient httpClient;
 
-    public PythonPipelineClient(String endpointUrl) {
-        this.endpointUrl = endpointUrl;
+    public PythonPipelineClient(String baseUrl, Path uploadDir) {
+        String base = baseUrl.replaceAll("/+$", "");
+        this.textEndpoint = URI.create(base + "/api/moderate/text");
+        this.imageEndpoint = URI.create(base + "/api/moderate/image");
+        this.uploadDir = uploadDir.toAbsolutePath().normalize();
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(4))
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(2))
                 .build();
     }
 
     public PythonPipelineClient() {
-        this("http://127.0.0.1:8000/api/moderate");
+        this("http://127.0.0.1:8000", defaultUploadDir());
+    }
+
+    private static Path defaultUploadDir() {
+        Path projectUploads = Paths.get("discord_platform", "uploads");
+        return Files.isDirectory(projectUploads) ? projectUploads : Paths.get("uploads");
     }
 
     @Override
     public ModerationVerdict moderate(String text, ContentAttachment attachment) {
-        long startTime = System.currentTimeMillis();
-
-        // Policy rule: "There is no model to moderate image model so for now keep it as any image can be posted"
-        boolean hasText = text != null && !text.trim().isEmpty();
-        boolean hasAttachment = attachment != null;
-
-        if (!hasText && hasAttachment) {
-            return ModerationVerdict.imageOnlyBypass();
-        }
-
-        String safeText = hasText ? text.trim() : "";
-        if (safeText.isEmpty()) {
+        String safeText = text == null ? "" : text.trim();
+        if (attachment == null && safeText.isEmpty()) {
             return ModerationVerdict.clean(0);
         }
-
         try {
-            String jsonPayload = "{\"text\":\"" + escapeJson(safeText) + "\"}";
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(endpointUrl))
-                    .header("Content-Type", "application/json")
-                    .timeout(Duration.ofSeconds(8))
-                    .POST(HttpRequest.BodyPublishers.ofString(jsonPayload))
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            long latencyMs = System.currentTimeMillis() - startTime;
-
-            if (response.statusCode() == 200) {
-                return parsePythonResponse(response.body(), latencyMs);
-            } else {
-                throw new RuntimeException("Python moderation server returned HTTP " + response.statusCode());
+            if (attachment == null) {
+                return requestText(safeText);
             }
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to connect to Python moderation service at " + endpointUrl + ": " + e.getMessage(), e);
+            ModerationVerdict imageVerdict = requestImage(attachment);
+            if (safeText.isEmpty()) {
+                return imageVerdict;
+            }
+            // Caption text is evaluated separately because the image API analyzes OCR text.
+            ModerationVerdict textVerdict = requestText(safeText);
+            return combine(imageVerdict, textVerdict);
+        } catch (IOException e) {
+            throw new IllegalStateException("Python inference unavailable or image invalid: " + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Python inference interrupted", e);
         }
     }
 
-    /**
-     * Parses the FastAPI JSON response and evaluates category thresholds.
-     */
-    private ModerationVerdict parsePythonResponse(String json, long latencyMs) {
+    private ModerationVerdict requestText(String text) throws IOException, InterruptedException {
+        String json = "{\"text\":\"" + escapeJson(text) + "\"}";
+        HttpRequest request = HttpRequest.newBuilder(textEndpoint)
+                .version(HttpClient.Version.HTTP_1_1)
+                .timeout(Duration.ofMillis(800))
+                .header("Content-Type", "application/json")
+                .header("X-Trace-ID", "java-" + UUID.randomUUID())
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build();
+        return send(request);
+    }
+
+    private ModerationVerdict requestImage(ContentAttachment attachment)
+            throws IOException, InterruptedException {
+        if (!attachment.isImage()) {
+            throw new IOException("Unsupported attachment type");
+        }
+        String url = attachment.getUrl();
+        // Only accept paths generated by the local upload endpoint.
+        if (url == null || !url.matches("/uploads/img_[a-fA-F0-9]{8}\\.(png|jpg|jpeg)")) {
+            throw new IOException("Untrusted attachment URL");
+        }
+        String name = url.substring("/uploads/".length());
+        Path imagePath = uploadDir.resolve(name).normalize();
+        if (!imagePath.startsWith(uploadDir) || !Files.isRegularFile(imagePath)
+                || Files.isSymbolicLink(imagePath)) {
+            throw new IOException("Uploaded image not found");
+        }
+        long size = Files.size(imagePath);
+        if (size == 0 || size > MAX_IMAGE_BYTES) {
+            throw new IOException("Image exceeds upload limits");
+        }
+        byte[] bytes = Files.readAllBytes(imagePath);
+        String mime = name.endsWith(".png") ? "image/png" : "image/jpeg";
+        if ((mime.equals("image/png") && !isPng(bytes))
+                || (mime.equals("image/jpeg") && !isJpeg(bytes))) {
+            throw new IOException("Uploaded image signature mismatch");
+        }
+
+        String boundary = "ConMod-" + UUID.randomUUID();
+        ByteArrayOutputStream multipart = new ByteArrayOutputStream();
+        String header = "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"" + name + "\"\r\n"
+                + "Content-Type: " + mime + "\r\n\r\n";
+        multipart.writeBytes(header.getBytes(StandardCharsets.UTF_8));
+        multipart.writeBytes(bytes);
+        multipart.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+
+        HttpRequest request = HttpRequest.newBuilder(imageEndpoint)
+                .version(HttpClient.Version.HTTP_1_1)
+                .timeout(Duration.ofSeconds(4))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .header("X-Trace-ID", "java-" + UUID.randomUUID())
+                .POST(HttpRequest.BodyPublishers.ofByteArray(multipart.toByteArray()))
+                .build();
+        return send(request);
+    }
+
+    private static boolean isPng(byte[] data) {
+        byte[] sig = {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
+        if (data.length < sig.length) return false;
+        for (int i = 0; i < sig.length; i++) if (data[i] != sig[i]) return false;
+        return true;
+    }
+
+    private static boolean isJpeg(byte[] data) {
+        return data.length >= 3 && (data[0] & 255) == 255
+                && (data[1] & 255) == 216 && (data[2] & 255) == 255;
+    }
+
+    private ModerationVerdict send(HttpRequest request) throws IOException, InterruptedException {
+        long started = System.nanoTime();
+        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new IOException("Python API returned HTTP " + response.statusCode());
+        }
+        long latencyMs = (System.nanoTime() - started) / 1_000_000;
+        return parseResponse(response.body(), latencyMs);
+    }
+
+    private static ModerationVerdict parseResponse(String json, long latencyMs) throws IOException {
+        String decision = stringField(json, "decision");
+        if (decision == null) {
+            throw new IOException("Missing moderation decision");
+        }
+        EvaluationStatus status = switch (decision) {
+            case "allow" -> EvaluationStatus.ACCEPT;
+            case "review" -> EvaluationStatus.REVIEW;
+            case "block" -> EvaluationStatus.REJECT;
+            default -> throw new IOException("Unknown moderation decision: " + decision);
+        };
+        String failures = extractArray(json, "failures");
+        if (failures == null) throw new IOException("Missing failures field");
+        if (!failures.isBlank()) status = EvaluationStatus.REVIEW;
+
         Map<ModerationCategory, Double> scores = new LinkedHashMap<>();
-        List<String> reasons = new ArrayList<>();
-        String tier = "tier2";
-
-        // Extract scores for toxic, threat, insult, identity_hate
-        for (ModerationCategory cat : ModerationCategory.values()) {
-            double score = extractScore(json, cat.getKey());
-            scores.put(cat, score);
+        String scoreJson = extractObject(json, "scores");
+        for (ModerationCategory category : ModerationCategory.values()) {
+            scores.put(category, numberField(scoreJson, category.getKey()));
         }
-
-        // Check if Tier 1 hit
-        if (json.contains("\"tier\": 1") || json.contains("\"tier\":1")) {
-            tier = "tier1";
+        List<String> reasons = arrayStrings(extractArray(json, "reasons"));
+        List<String> flags = new ArrayList<>();
+        String flagsJson = extractArray(json, "flags");
+        if (flagsJson != null) {
+            Matcher matcher = Pattern.compile("\"category\"\\s*:\\s*\"([^\"]+)\"").matcher(flagsJson);
+            while (matcher.find()) flags.add(matcher.group(1));
         }
+        String tier = stringField(json, "tier");
+        String traceId = stringField(json, "trace_id");
+        String imageClass = stringField(json, "image_class");
+        double imageConfidence = numberField(json, "image_confidence");
+        String versions = extractObject(json, "model_versions");
+        String modelVersion = stringField(versions, "image_classifier");
 
-        // Extract reasons array if present
-        Pattern reasonPattern = Pattern.compile("\"reasons\"\\s*:\\s*\\[(.*?)\\]");
-        Matcher reasonMatcher = reasonPattern.matcher(json);
-        if (reasonMatcher.find()) {
-            String reasonsGroup = reasonMatcher.group(1);
-            Matcher rItemMatcher = Pattern.compile("\"([^\"]+)\"").matcher(reasonsGroup);
-            while (rItemMatcher.find()) {
-                reasons.add(rItemMatcher.group(1));
-            }
-        }
-
-        // Evaluate according to calibrated table thresholds:
-        // Category       | Accept      | Moderator review    | Reject (block)
-        // Toxic          | Below 0.50  | 0.50 to below 0.99  | 0.99 and above
-        // Threat         | Below 0.50  | 0.50 to below 0.950 | 0.950 and above
-        // Insult         | Below 0.50  | 0.50 to below 0.944 | 0.944 and above
-        // Identity hate  | Below 0.50  | 0.50 to below 0.950 | 0.950 and above
-        EvaluationStatus verdictStatus = EvaluationStatus.ACCEPT;
-        List<String> violations = new ArrayList<>();
-
-        // If tier 1 caught a hard violation (e.g. scam / phishing / severe abuse)
-        if ("tier1".equals(tier) && !reasons.isEmpty()) {
-            verdictStatus = EvaluationStatus.REJECT;
-            violations.add("Tier 1 Fast-Path Rule Triggered: " + String.join(", ", reasons));
-        } else {
-            // Check Reject (Block) thresholds first
-            for (Map.Entry<ModerationCategory, Double> entry : scores.entrySet()) {
-                ModerationCategory cat = entry.getKey();
-                double score = entry.getValue();
-                if (score >= cat.getRejectThreshold()) {
-                    verdictStatus = EvaluationStatus.REJECT;
-                    violations.add(String.format("%s: %.4f >= %.4f (Block Threshold)", 
-                            cat.getDisplayName(), score, cat.getRejectThreshold()));
-                }
-            }
-
-            // If not blocked, check Review (Flag) thresholds
-            if (verdictStatus != EvaluationStatus.REJECT) {
-                for (Map.Entry<ModerationCategory, Double> entry : scores.entrySet()) {
-                    ModerationCategory cat = entry.getKey();
-                    double score = entry.getValue();
-                    if (score >= cat.getReviewThreshold()) {
-                        verdictStatus = EvaluationStatus.REVIEW;
-                        violations.add(String.format("%s: %.4f in [%.2f, %.4f) (Review Threshold)", 
-                                cat.getDisplayName(), score, cat.getReviewThreshold(), cat.getRejectThreshold()));
-                    }
-                }
-            }
-        }
-
-        String violationDetails = violations.isEmpty() 
-                ? "All category scores below 0.50 acceptance threshold." 
-                : String.join("; ", violations);
-
-        return new ModerationVerdict(verdictStatus, scores, reasons, latencyMs, tier, violationDetails, false);
+        List<String> descriptions = new ArrayList<>(reasons);
+        if (descriptions.isEmpty() && !flags.isEmpty()) descriptions.addAll(flags);
+        if (!failures.isBlank()) descriptions.add("Python inference reported a stage failure");
+        String details = descriptions.isEmpty() ? "No moderation violations" : String.join("; ", descriptions);
+        return new ModerationVerdict(status, scores, reasons, latencyMs, tier, details,
+                false, flags, traceId, imageClass, imageConfidence, modelVersion);
     }
 
-    private double extractScore(String json, String key) {
-        Pattern pattern = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*([0-9]*\\.?[0-9]+)");
-        Matcher matcher = pattern.matcher(json);
-        if (matcher.find()) {
-            try {
-                return Double.parseDouble(matcher.group(1));
-            } catch (NumberFormatException ignored) {}
-        }
-        return 0.01;
+    private static ModerationVerdict combine(ModerationVerdict image, ModerationVerdict text) {
+        EvaluationStatus status = image.isBlocked() || text.isBlocked()
+                ? EvaluationStatus.REJECT : image.isReview() || text.isReview()
+                ? EvaluationStatus.REVIEW : EvaluationStatus.ACCEPT;
+        List<String> reasons = new ArrayList<>(image.getReasons());
+        reasons.addAll(text.getReasons());
+        List<String> flags = new ArrayList<>(image.getFlags());
+        flags.addAll(text.getFlags());
+        String details = "Image: " + image.getViolationDetails()
+                + "; Text: " + text.getViolationDetails();
+        return new ModerationVerdict(status, text.getScores(), reasons,
+                image.getLatencyMs() + text.getLatencyMs(), "fusion", details, false,
+                flags, image.getTraceId(), image.getImageClass(),
+                image.getImageConfidence(), image.getImageModelVersion());
     }
 
-    private String escapeJson(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t");
+    // Locate one JSON value while preserving quoted strings and nested objects.
+    private static String extractValue(String json, String key, char open, char close) {
+        if (json == null) return null;
+        Matcher match = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*", Pattern.DOTALL).matcher(json);
+        if (!match.find()) return null;
+        int pos = match.end();
+        while (pos < json.length() && Character.isWhitespace(json.charAt(pos))) pos++;
+        if (pos >= json.length() || json.charAt(pos) != open) return null;
+        int begin = pos + 1;
+        boolean quoted = false;
+        boolean escaped = false;
+        int depth = 1;
+        for (pos++; pos < json.length(); pos++) {
+            char c = json.charAt(pos);
+            if (escaped) { escaped = false; continue; }
+            if (c == '\\' && quoted) { escaped = true; continue; }
+            if (c == '"') { quoted = !quoted; continue; }
+            if (!quoted) {
+                if (c == open) depth++;
+                else if (c == close && --depth == 0) return json.substring(begin, pos);
+            }
+        }
+        return null;
+    }
+
+    private static String extractArray(String json, String key) {
+        return extractValue(json, key, '[', ']');
+    }
+
+    private static String extractObject(String json, String key) {
+        return extractValue(json, key, '{', '}');
+    }
+
+    private static String stringField(String json, String key) {
+        if (json == null) return null;
+        Matcher match = Pattern.compile("\"" + Pattern.quote(key)
+                + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(json);
+        return match.find() ? decodeJsonString(match.group(1)) : null;
+    }
+
+    private static double numberField(String json, String key) {
+        if (json == null) return 0.0;
+        Matcher match = Pattern.compile("\"" + Pattern.quote(key)
+                + "\"\\s*:\\s*(-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)")
+                .matcher(json);
+        return match.find() ? Double.parseDouble(match.group(1)) : 0.0;
+    }
+
+    private static List<String> arrayStrings(String json) {
+        List<String> values = new ArrayList<>();
+        if (json == null) return values;
+        Matcher match = FIELD_STRING.matcher(json);
+        while (match.find()) values.add(decodeJsonString(match.group(1)));
+        return values;
+    }
+
+    private static String decodeJsonString(String text) {
+        return text.replace("\\\"", "\"").replace("\\n", "\n")
+                .replace("\\r", "\r").replace("\\t", "\t")
+                .replace("\\\\", "\\");
+    }
+
+    private static String escapeJson(String text) {
+        return text.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
     }
 }

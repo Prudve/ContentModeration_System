@@ -13,6 +13,11 @@ public class ModerationVerdict {
     private final String evaluatedTier;
     private final String violationDetails;
     private final boolean fallback;
+    private final List<String> flags;
+    private final String traceId;
+    private final String imageClass;
+    private final double imageConfidence;
+    private final String imageModelVersion;
 
     public ModerationVerdict(EvaluationStatus status, 
                              Map<ModerationCategory, Double> scores, 
@@ -28,6 +33,32 @@ public class ModerationVerdict {
         this.evaluatedTier = evaluatedTier != null ? evaluatedTier : "clean";
         this.violationDetails = violationDetails != null ? violationDetails : "";
         this.fallback = fallback;
+        this.flags = Collections.emptyList();
+        this.traceId = null;
+        this.imageClass = null;
+        this.imageConfidence = 0.0;
+        this.imageModelVersion = null;
+    }
+
+    public ModerationVerdict(EvaluationStatus status,
+                             Map<ModerationCategory, Double> scores,
+                             List<String> reasons, long latencyMs,
+                             String evaluatedTier, String violationDetails,
+                             boolean fallback, List<String> flags, String traceId,
+                             String imageClass, double imageConfidence,
+                             String imageModelVersion) {
+        this.status = status;
+        this.scores = scores != null ? Collections.unmodifiableMap(new LinkedHashMap<>(scores)) : Collections.emptyMap();
+        this.reasons = reasons != null ? Collections.unmodifiableList(new ArrayList<>(reasons)) : Collections.emptyList();
+        this.latencyMs = latencyMs;
+        this.evaluatedTier = evaluatedTier != null ? evaluatedTier : "clean";
+        this.violationDetails = violationDetails != null ? violationDetails : "";
+        this.fallback = fallback;
+        this.flags = flags != null ? Collections.unmodifiableList(new ArrayList<>(flags)) : Collections.emptyList();
+        this.traceId = traceId;
+        this.imageClass = imageClass;
+        this.imageConfidence = imageConfidence;
+        this.imageModelVersion = imageModelVersion;
     }
 
     public static ModerationVerdict clean(long latencyMs) {
@@ -82,6 +113,12 @@ public class ModerationVerdict {
         return fallback;
     }
 
+    public List<String> getFlags() { return flags; }
+    public String getTraceId() { return traceId; }
+    public String getImageClass() { return imageClass; }
+    public double getImageConfidence() { return imageConfidence; }
+    public String getImageModelVersion() { return imageModelVersion; }
+
     public String getFormattedSummary() {
         if (isAccept()) {
             return "Clean (All categories below 0.50 threshold)";
@@ -107,6 +144,16 @@ public class ModerationVerdict {
         sb.append("\"tier\":\"").append(escape(evaluatedTier)).append("\",");
         sb.append("\"violationDetails\":\"").append(escape(violationDetails)).append("\",");
         sb.append("\"fallback\":").append(fallback).append(",");
+        sb.append("\"traceId\":").append(traceId == null ? "null" : "\"" + escape(traceId) + "\"").append(",");
+        sb.append("\"imageClass\":").append(imageClass == null ? "null" : "\"" + escape(imageClass) + "\"").append(",");
+        sb.append("\"imageConfidence\":").append(imageConfidence).append(",");
+        sb.append("\"imageModelVersion\":").append(imageModelVersion == null ? "null" : "\"" + escape(imageModelVersion) + "\"").append(",");
+        sb.append("\"flags\":[");
+        for (int i = 0; i < flags.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append("\"").append(escape(flags.get(i))).append("\"");
+        }
+        sb.append("],");
         
         sb.append("\"scores\":{");
         int count = 0;

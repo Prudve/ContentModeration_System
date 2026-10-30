@@ -207,7 +207,7 @@ function appendMessageCard(msg, shouldScroll = true) {
         attachmentHtml = `
             <div class="message-attachment-container">
                 <img src="${escapeHtml(msg.attachment.url)}" class="message-attachment-img" alt="Attachment" onclick="openLightbox('${escapeHtml(msg.attachment.url)}')"/>
-                <div class="attachment-badge">Image • Freely Permitted</div>
+                <div class="attachment-badge">Image attachment</div>
             </div>
         `;
     }

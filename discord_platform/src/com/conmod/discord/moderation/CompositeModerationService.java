@@ -2,6 +2,8 @@ package com.conmod.discord.moderation;
 
 import com.conmod.discord.model.ContentAttachment;
 import com.conmod.discord.model.ModerationVerdict;
+import com.conmod.discord.model.EvaluationStatus;
+import java.util.List;
 
 /**
  * Composite moderation service that prioritizes the live Python ML pipeline,
@@ -32,7 +34,15 @@ public class CompositeModerationService implements IModerationService {
                 System.err.println("[ConMod Moderation] Notice: Python service unreachable (" + e.getMessage() + "). Using local fallback engine.");
                 pythonAvailable = false;
             }
-            return fallbackEngine.moderate(text, attachment);
+            ModerationVerdict fallback = fallbackEngine.moderate(text, attachment);
+            // Never automatically approve unscanned images during a Python outage.
+            if (attachment != null && fallback.isAccept()) {
+                return new ModerationVerdict(EvaluationStatus.REVIEW,
+                        fallback.getScores(), List.of("image_inference_unavailable"),
+                        fallback.getLatencyMs(), "fallback_engine",
+                        "Image moderation unavailable; human review required", true);
+            }
+            return fallback;
         }
     }
 
