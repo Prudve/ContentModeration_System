@@ -1,0 +1,13 @@
+filename,image_category,expected_decision,notes
+memotion_00003.jpg,meme,,
+memotion_00004.jpg,meme,,
+memotion_00014.jpg,meme,,
+pittads_00001.jpg,promo_flyer,,
+pittads_00009.jpg,promo_flyer,,
+pittads_00012.jpg,promo_flyer,,
+phishing_00000.jpg,phishing_ui,,
+phishing_00004.jpg,phishing_ui,,
+phishing_00007.jpg,phishing_ui,,
+beans_00017.jpg,other_clean,,
+beans_00018.jpg,other_clean,,
+beans_00027.jpg,other_clean,,
