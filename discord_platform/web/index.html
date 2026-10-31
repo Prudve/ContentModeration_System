@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Discord - ConMod Moderation Showcase</title>
     <link rel="stylesheet" href="/css/discord.css">
+    <!-- [Krishna] Discord features: signed-in identity, My Messages, report, appeal, notices -->
+    <link rel="stylesheet" href="/css/discord-features.css">
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -152,7 +154,7 @@
                     <img src="" id="previewThumb" class="attachment-thumb" alt="Preview"/>
                     <div class="attachment-preview-info">
                         <span class="attachment-preview-name" id="previewName">image.png</span>
-                        <span class="attachment-preview-note">Image attachment ready (Freely Permitted)</span>
+                        <span class="attachment-preview-note">PNG/JPG image ready (max 5 MB)</span>
                     </div>
                     <button class="attachment-remove-btn" id="removeAttachmentBtn" title="Remove attachment">✕</button>
                 </div>
@@ -160,7 +162,7 @@
                 <!-- Main Input Bar -->
                 <div class="chat-input-bar">
                     <!-- Hidden file input for images -->
-                    <input type="file" id="fileInput" accept="image/*" style="display: none;"/>
+                    <input type="file" id="fileInput" accept="image/png,image/jpeg" style="display: none;"/>
                     <button class="attach-btn" title="Attach an image file" onclick="document.getElementById('fileInput').click()" aria-label="Attach File">+</button>
 
                     <input type="text" 
@@ -308,5 +310,7 @@
         });
     </script>
     <script src="/js/discord.js"></script>
+    <!-- [Krishna] Must load after discord.js -->
+    <script src="/js/discord-features.js"></script>
 </body>
 </html>

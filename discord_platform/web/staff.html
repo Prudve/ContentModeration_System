@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Staff Console - Discord</title>
+    <link rel="stylesheet" href="/css/discord.css">
+    <link rel="stylesheet" href="/css/discord-features.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<!--
+  Staff portal landing page (Moderator / Admin only - the server redirects everyone else to /login.html).
+  Owner: Krishna Naduviledath Shijil - staff portal sign-in landing plus a console that applies final
+  decisions to the messaging platform (U4/U11 messaging side). Prudveeswar's Moderation Dashboard can
+  replace this page and call the same /api/staff/* endpoints.
+-->
+<body class="staff-page">
+<div class="staff-shell">
+    <header class="staff-top">
+        <div>
+            <div class="staff-title"><span aria-hidden="true">🛡️</span> Discord Staff Console</div>
+            <div class="staff-who" id="staffWho">Checking session...</div>
+        </div>
+        <div class="cm-header-actions">
+            <a class="cm-btn" href="/index.html">💬 Open chat</a>
+            <button class="cm-btn" id="refreshBtn">↻ Refresh</button>
+            <button class="cm-btn" id="logoutBtn">⎋ Sign out</button>
+        </div>
+    </header>
+
+    <section class="staff-panel">
+        <nav class="cm-tabs" role="tablist" aria-label="Staff sections">
+            <button class="cm-tab active" data-tab="held">Held messages <span class="cm-badge" id="cHeld" hidden></span></button>
+            <button class="cm-tab" data-tab="reports">Reports &amp; flags <span class="cm-badge" id="cReports" hidden></span></button>
+            <button class="cm-tab" data-tab="appeals">Appeals <span class="cm-badge" id="cAppeals" hidden></span></button>
+            <button class="cm-tab" data-tab="restrict">Mute / probation</button>
+            <button class="cm-tab" data-tab="audit">Audit trail</button>
+        </nav>
+        <div class="cm-drawer-body" id="staffBody"></div>
+    </section>
+</div>
+<div class="toast-container" id="toastContainer"></div>
+<script>
+/**
+ * Discord Staff Console (staff.html). Owner: Krishna Naduviledath Shijil.
+ *
+ * Applies final staff decisions to Discord:
+ *  - Held messages (review queue): Approve / Reject          -> POST /api/moderation/review
+ *  - Reports & flags: Keep / Remove / Escalate (note)        -> POST /api/staff/reports/decision
+ *  - Appeals: Start review / Uphold / Overturn (reason)      -> POST /api/staff/appeals/decision
+ *  - Mute / probation / pardon a user                        -> POST /api/staff/restrictions
+ *  - Audit trail of messaging-side actions                   -> GET  /api/staff/audit
+ * Refreshes automatically on server-sent events.
+ */
+(function () {
+    'use strict';
+
+    const $ = (id) => document.getElementById(id);
+    let me = null;
+    let tab = 'held';
+
+    function esc(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
+    function when(v) {
+        if (!v) return '';
+        const d = typeof v === 'number' ? new Date(v) : new Date(v);
+        return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function toast(text, kind) {
+        const t = document.createElement('div');
+        t.className = `toast ${kind || 'clean'}`;
+        t.textContent = text;
+        $('toastContainer').appendChild(t);
+        setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 3500);
+    }
+
+    async function call(url, body) {
+        const opts = { credentials: 'same-origin' };
+        if (body !== undefined) {
+            opts.method = 'POST';
+            opts.headers = { 'Content-Type': 'application/json' };
+            opts.body = JSON.stringify(body);
+        }
+        const res = await fetch(url, opts);
+        let data = {};
+        try { data = await res.json(); } catch (e) { /* empty */ }
+        if (res.status === 401) { location.href = '/login.html?portal=staff'; throw new Error('Signed out'); }
+        if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+        return data;
+    }
+
+    function badge(id, n) {
+        const b = $(id);
+        b.textContent = n;
+        b.hidden = !n;
+    }
+
+    // ------------------------------------------------------------------ tabs
+    document.querySelectorAll('.cm-tab').forEach(t => t.addEventListener('click', () => { tab = t.dataset.tab; render(); }));
+    $('refreshBtn').addEventListener('click', () => render());
+    $('logoutBtn').addEventListener('click', async () => {
+        try { await call('/api/auth/logout', {}); } catch (e) { /* ignore */ }
+        location.href = '/login.html?portal=staff';
+    });
+
+    async function render() {
+        document.querySelectorAll('.cm-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+        const body = $('staffBody');
+        try {
+            if (tab === 'held') await renderHeld(body);
+            else if (tab === 'reports') await renderReports(body);
+            else if (tab === 'appeals') await renderAppeals(body);
+            else if (tab === 'restrict') renderRestrict(body);
+            else await renderAudit(body);
+        } catch (e) {
+            body.innerHTML = `<div class="cm-empty">${esc(e.message)}</div>`;
+        }
+        refreshCounts();
+    }
+
+    async function refreshCounts() {
+        try {
+            const [q, r, a] = await Promise.all([
+                call('/api/moderation/queue?status=PENDING'),
+                call('/api/staff/reports?status=ACTIVE'),
+                call('/api/staff/appeals?status=OPEN')
+            ]);
+            badge('cHeld', q.count);
+            badge('cReports', r.count);
+            badge('cAppeals', a.count);
+        } catch (e) { /* ignore */ }
+    }
+
+    function noteBox(id) {
+        return `<input class="cm-input staff-note" id="${id}" placeholder="Note / reason (shown in the audit trail)">`;
+    }
+
+    function wire(body, handler) {
+        body.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+                await handler(btn.dataset.act, btn.dataset.id, btn);
+            } catch (e) {
+                toast(e.message, 'blocked');
+            } finally {
+                btn.disabled = false;
+                render();
+            }
+        }));
+    }
+
+    // ----------------------------------------------------------- held queue
+    async function renderHeld(body) {
+        const data = await call('/api/moderation/queue?status=PENDING');
+        const items = data.items || [];
+        body.innerHTML = items.length ? items.map(it => {
+            const m = it.message || {};
+            const v = it.verdict;
+            return `<div class="cm-item PENDING_REVIEW">
+                <div class="cm-item-top"><span class="cm-pill source">automatic</span>
+                    <span>@${esc(m.author && m.author.username)}</span><span>· #${esc(it.channelName)}</span><span>· ${esc(it.formattedSubmittedAt)}</span></div>
+                <div class="cm-item-text">${esc(m.content || '[image]')}</div>
+                <div class="cm-item-reason">${v ? esc(v.violationDetails) + ' · tier: ' + esc(v.tier) : 'Automatic check failed - no verdict (held by the fail-safe).'}</div>
+                <div class="cm-item-actions">
+                    ${noteBox('n-' + it.id)}
+                    <button class="cm-btn ok" data-act="APPROVE" data-id="${esc(it.id)}">Approve &amp; deliver</button>
+                    <button class="cm-btn danger" data-act="REJECT" data-id="${esc(it.id)}">Reject</button>
+                </div></div>`;
+        }).join('') : '<div class="cm-empty">No items to review.</div>';
+        wire(body, async (act, id) => {
+            await call('/api/moderation/review', { reviewId: id, action: act, note: ($('n-' + id) || {}).value || '' });
+            toast(act === 'APPROVE' ? 'Approved and delivered.' : 'Rejected. The sender was notified.', act === 'APPROVE' ? 'clean' : 'blocked');
+        });
+    }
+
+    // -------------------------------------------------------------- reports
+    async function renderReports(body) {
+        const data = await call('/api/staff/reports?status=ACTIVE');
+        const items = data.items || [];
+        body.innerHTML = items.length ? items.map(({ case: c, message: m }) => `
+            <div class="cm-item ${c.status === 'ESCALATED' ? 'PENDING_REVIEW' : 'DELIVERED'}">
+                <div class="cm-item-top">
+                    <span class="cm-pill ${esc(c.status)}">${esc(c.status)}</span>
+                    <span class="cm-pill source">${esc(c.source)}</span>
+                    <span>${c.reportCount} report(s)</span>
+                    <span>· @${esc(m && m.authorName)} in #${esc(m && m.channelName)}</span>
+                </div>
+                <div class="cm-item-text">${esc(m ? m.content : '(message unavailable)')}</div>
+                ${c.reports.map(r => `<div class="cm-item-reason">⚑ <strong>${esc(r.reporterName)}</strong>: ${esc(r.reason)}</div>`).join('')}
+                ${c.escalationNote ? `<div class="cm-item-reason">⬆ Escalated by ${esc(c.escalatedBy)}: ${esc(c.escalationNote)}</div>` : ''}
+                <div class="cm-item-actions">
+                    ${noteBox('n-' + c.id)}
+                    <button class="cm-btn ok" data-act="KEEP" data-id="${esc(c.id)}">Keep</button>
+                    <button class="cm-btn danger" data-act="REMOVE" data-id="${esc(c.id)}">Remove message</button>
+                    ${c.status === 'OPEN' ? `<button class="cm-btn" data-act="ESCALATE" data-id="${esc(c.id)}">Escalate to Admin</button>` : ''}
+                </div>
+            </div>`).join('') : '<div class="cm-empty">No items to review.</div>';
+        wire(body, async (act, id) => {
+            await call('/api/staff/reports/decision', { caseId: id, action: act, note: ($('n-' + id) || {}).value || '' });
+            toast(`Case ${act.toLowerCase()} applied.`, act === 'REMOVE' ? 'blocked' : 'clean');
+        });
+    }
+
+    // -------------------------------------------------------------- appeals
+    async function renderAppeals(body) {
+        const data = await call('/api/staff/appeals?status=OPEN');
+        const items = data.items || [];
+        body.innerHTML = items.length ? items.map(({ appeal: s, message: m }) => {
+            const a = s.appeal;
+            return `<div class="cm-item ${esc(a.state === 'SUBMITTED' ? 'PENDING_REVIEW' : 'DELIVERED')}">
+                <div class="cm-item-top">
+                    <span class="cm-pill ${esc(a.state)}">${esc(a.stateLabel)}</span>
+                    <span>${a.targetType === 'PENALTY' ? 'Penalty appeal' : 'Message appeal'}</span>
+                    <span>· by @${esc(s.userName)}</span><span>· original decision: ${esc(s.originalDecisionBy)}</span>
+                </div>
+                <div class="cm-item-text">${esc(a.targetSummary)}</div>
+                ${m ? `<div class="cm-quote">${esc(m.content)}</div>` : ''}
+                <div class="cm-item-reason"><strong>User's reason:</strong> ${esc(a.reason)}</div>
+                <div class="cm-item-actions">
+                    ${noteBox('n-' + a.id)}
+                    ${a.state === 'SUBMITTED' ? `<button class="cm-btn" data-act="START_REVIEW" data-id="${esc(a.id)}">Start review</button>` : ''}
+                    <button class="cm-btn danger" data-act="UPHOLD" data-id="${esc(a.id)}">Uphold</button>
+                    <button class="cm-btn ok" data-act="OVERTURN" data-id="${esc(a.id)}">Overturn</button>
+                </div></div>`;
+        }).join('') : '<div class="cm-empty">No appeals waiting.</div>';
+        wire(body, async (act, id) => {
+            await call('/api/staff/appeals/decision', { appealId: id, action: act, note: ($('n-' + id) || {}).value || '' });
+            toast(`Appeal: ${act.replace('_', ' ').toLowerCase()}.`, act === 'UPHOLD' ? 'blocked' : 'clean');
+        });
+    }
+
+    // --------------------------------------------------------- restrictions
+    function renderRestrict(body) {
+        body.innerHTML = `
+            <p class="cm-item-reason" style="margin-bottom:12px">Apply or lift a messaging restriction. The user sees a banner, cannot send while muted, and can appeal once.</p>
+            <form class="staff-form" id="restrictForm">
+                <div><label for="rUser">Username</label><input class="cm-input" id="rUser" placeholder="alice" required></div>
+                <div><label for="rAction">Action</label>
+                    <select class="cm-select" id="rAction">
+                        <option value="MUTE">Mute</option>
+                        <option value="PROBATION">Probation</option>
+                        <option value="END_PROBATION">End probation</option>
+                        <option value="PARDON">Pardon (lift all)</option>
+                    </select></div>
+                <div><label for="rMinutes">Minutes (mute)</label><input class="cm-input" id="rMinutes" type="number" min="1" max="1440" value="15"></div>
+                <div style="grid-column: 1 / -1"><label for="rNote">Reason (shown to the user)</label><input class="cm-input" id="rNote" required></div>
+                <div><button class="cm-btn primary" type="submit">Apply</button></div>
+            </form>`;
+        $('restrictForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+                await call('/api/staff/restrictions', {
+                    username: $('rUser').value.trim(), action: $('rAction').value,
+                    minutes: Number($('rMinutes').value) || 15, note: $('rNote').value.trim()
+                });
+                toast('Restriction updated.', 'clean');
+                $('rNote').value = '';
+            } catch (err) {
+                toast(err.message, 'blocked');
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- audit
+    async function renderAudit(body) {
+        const data = await call('/api/staff/audit?limit=100');
+        body.innerHTML = (data.entries || []).map(e =>
+            `<div class="audit-line"><span>${esc(when(e.time))}</span> · <strong>${esc(e.actor)}</strong> · ${esc(e.action)} · ${esc(e.target)} <span>${esc(e.detail)}</span></div>`
+        ).join('') || '<div class="cm-empty">No audit entries yet.</div>';
+    }
+
+    // ----------------------------------------------------------------- init
+    async function init() {
+        try {
+            const data = await call('/api/auth/me');
+            me = data.session.account;
+            if (!me.isStaff) { location.href = '/login.html?portal=staff&denied=1'; return; }
+            $('staffWho').textContent = `Signed in as ${me.displayName} (${me.roleLabel})`;
+        } catch (e) {
+            return;
+        }
+        render();
+        const es = new EventSource('/api/events');
+        ['review_queued', 'review_resolved', 'report_case_opened', 'report_case_updated', 'appeal_updated'].forEach(ev =>
+            es.addEventListener(ev, () => { if (tab !== 'restrict') render(); else refreshCounts(); }));
+    }
+
+    init();
+})();
+</script>
+</body>
+</html>

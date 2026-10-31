@@ -184,6 +184,8 @@ function appendMessageCard(msg, shouldScroll = true) {
     const card = document.createElement('div');
     card.className = `message-card ${msg.isSystem ? 'system' : ''}`;
     card.dataset.msgId = msg.id;
+    // [Krishna] author id lets the messaging add-on decide whether to show "Report".
+    card.dataset.authorId = (msg.author && msg.author.id) || '';
 
     const author = msg.author || { username: 'Anonymous', avatarColor: '#5865F2' };
     const firstLetter = author.username.charAt(0).toUpperCase();
@@ -196,8 +198,9 @@ function appendMessageCard(msg, shouldScroll = true) {
         if (msg.verdict.isAccept) {
             modBadgeHtml = `<span class="mod-badge-clean" title="Clean (All categories < 0.50)">✓ Clean</span>`;
         } else if (msg.verdict.isReview) {
-            modBadgeHtml = `<span class="mod-badge-flagged" title="${escapeHtml(msg.verdict.violationDetails)}">⚠️ Moderator Review</span>`;
-            detailsHtml = `<div class="mod-badge-details">⚠️ <strong>AutoMod Review Flag:</strong> ${escapeHtml(msg.verdict.violationDetails)}</div>`;
+            // [Krishna] Users never see model scores; staff see them in the staff console.
+            modBadgeHtml = `<span class="mod-badge-flagged" title="Checked by a moderator">⚠️ Moderator Reviewed</span>`;
+            detailsHtml = `<div class="mod-badge-details">⚠️ <strong>Approved after moderator review.</strong></div>`;
         }
     }
 
@@ -230,6 +233,11 @@ function appendMessageCard(msg, shouldScroll = true) {
     `;
 
     el.messagesScroller.appendChild(card);
+
+    // [Krishna] Adds the Report button (U5) when the messaging add-on is loaded.
+    if (window.DiscordFeatures) {
+        window.DiscordFeatures.decorateCard(card, msg);
+    }
 
     if (shouldScroll) {
         scrollToBottom();
@@ -282,6 +290,12 @@ async function sendMessage() {
         return;
     }
 
+    // [Krishna] Client-side length check mirrors the server rule (2000 characters).
+    if (text.length > 2000) {
+        showToast(`Messages can be at most 2000 characters (yours has ${text.length}).`, 'flagged');
+        return;
+    }
+
     // Clear input and thumbnail preview immediately for responsiveness
     el.messageInput.value = '';
     clearAttachment();
@@ -289,8 +303,9 @@ async function sendMessage() {
     const payload = {
         channelId: state.activeChannelId,
         content: text,
-        username: state.currentUser.username,
+        username: state.currentUser.username,   // ignored by the server when signed in
         avatarColor: state.currentUser.avatarColor,
+        attachmentId: attachment ? attachment.id : null, // [Krishna] server re-validates ownership
         attachment: attachment
     };
 
@@ -303,6 +318,15 @@ async function sendMessage() {
 
         const result = await res.json();
         console.log('Post Moderation Result:', result);
+
+        // [Krishna] Validation, mute / rate-limit and session errors are not moderation blocks.
+        if (!res.ok) {
+            if (res.status === 401) { location.href = '/login.html'; return; }
+            el.messageInput.value = text; // give the text back so nothing is lost
+            showToast(result.message || 'The message could not be sent.', res.status === 429 ? 'blocked' : 'flagged');
+            if (res.status === 429 && window.DiscordFeatures) window.DiscordFeatures.refreshNotices();
+            return;
+        }
 
         if (!result.success) {
             // Message BLOCKED by moderation policy!
@@ -327,8 +351,15 @@ async function sendMessage() {
 
 // 7. Image Uploading
 async function handleImageFile(file) {
-    if (!file || !file.type.startsWith('image/')) {
-        showToast('Please select a valid image file.', 'flagged');
+    // [Krishna] F2: PNG/JPG only, max 5 MB (the server re-checks the actual file content).
+    if (!file || !['image/png', 'image/jpeg'].includes(file.type)) {
+        showToast('Only PNG and JPG images can be sent.', 'flagged');
+        el.fileInput.value = '';
+        return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+        showToast('Images must be 5 MB or smaller.', 'flagged');
+        el.fileInput.value = '';
         return;
     }
 
@@ -353,12 +384,29 @@ async function handleImageFile(file) {
             body: formData
         });
         const attachment = await res.json();
+        if (!res.ok) {
+            if (res.status === 401) { location.href = '/login.html'; return; }
+            throw new Error(attachment.message || 'Upload rejected');
+        }
         state.attachedImage = attachment;
         showToast('Image ready to post! (Images are freely permitted)', 'clean');
     } catch (err) {
         console.error('Image upload failed:', err);
-        showToast('Image upload failed.', 'blocked');
+        showToast(err.message && err.message !== 'Failed to fetch' ? err.message : 'Image upload failed.', 'blocked');
         clearAttachment();
+    }
+}
+
+// [Krishna] U2 A1: the user removes a pending upload before sending; the server deletes it.
+function cancelAttachment() {
+    const att = state.attachedImage;
+    clearAttachment();
+    if (att && att.id) {
+        fetch('/api/discord/upload/cancel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: att.id })
+        }).catch(() => {});
     }
 }
 
@@ -382,6 +430,8 @@ function initSSE() {
             const msg = JSON.parse(event.data);
             // Append if message belongs to active channel
             if (msg.channelId === state.activeChannelId) {
+                // [Krishna] ignore a duplicate of a card that is already shown
+                if (document.querySelector(`.message-card[data-msg-id="${CSS.escape(msg.id)}"]`)) return;
                 appendMessageCard(msg, true);
             } else if (msg.channelId === 'ch-logs') {
                 // Flash alert on audit logs channel if user is on another channel
@@ -413,8 +463,32 @@ function initSSE() {
         } catch (e) {}
     });
 
+    // [Krishna] U4/U11: final decisions applied to the messaging view in real time.
+    state.eventSource.addEventListener('message_removed', (event) => {
+        try {
+            const data = JSON.parse(event.data);
+            if (window.DiscordFeatures) window.DiscordFeatures.onMessageRemoved(data);
+        } catch (e) {}
+    });
+
+    state.eventSource.addEventListener('message_restored', (event) => {
+        try {
+            const msg = JSON.parse(event.data);
+            if (window.DiscordFeatures) window.DiscordFeatures.onMessageRestored(msg);
+        } catch (e) {}
+    });
+
+    state.eventSource.addEventListener('notifications_changed', (event) => {
+        try {
+            const data = JSON.parse(event.data);
+            if (window.DiscordFeatures) window.DiscordFeatures.onNotificationsChanged(data);
+        } catch (e) {}
+    });
+
     state.eventSource.onerror = () => {
         // Retry in 3 seconds if disconnected
+        // [Krishna] close first so the browser does not keep a second connection retrying
+        state.eventSource.close();
         setTimeout(initSSE, 3000);
     };
 }
@@ -499,7 +573,7 @@ function setupEventListeners() {
         }
     });
 
-    el.removeAttachmentBtn.addEventListener('click', clearAttachment);
+    el.removeAttachmentBtn.addEventListener('click', cancelAttachment);
 
     // Policy Modal
     el.openPolicyBtn.addEventListener('click', () => {

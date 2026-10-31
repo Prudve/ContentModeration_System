@@ -1,5 +1,6 @@
 package com.conmod.discord;
 
+import com.conmod.discord.messaging.DiscordPlatform;
 import com.conmod.discord.moderation.CompositeModerationService;
 import com.conmod.discord.moderation.LocalRuleEngineFallback;
 import com.conmod.discord.moderation.PythonPipelineClient;
@@ -31,11 +32,13 @@ public class Main {
         Path currentDir = Paths.get("").toAbsolutePath();
         Path webDir = currentDir.resolve("discord_platform").resolve("web");
         Path uploadDir = currentDir.resolve("discord_platform").resolve("uploads");
+        Path dataDir = currentDir.resolve("discord_platform").resolve("data");
 
         // If running directly inside discord_platform/ directory
         if (!webDir.toFile().exists() && currentDir.resolve("web").toFile().exists()) {
             webDir = currentDir.resolve("web");
             uploadDir = currentDir.resolve("uploads");
+            dataDir = currentDir.resolve("data");
         }
 
         // Initialize OOP Components
@@ -56,6 +59,15 @@ public class Main {
             webDir, 
             uploadDir
         );
+
+        // [Krishna] Discord features: sign-in, message statuses, reports, appeals, staff decisions.
+        boolean authOn = DiscordPlatform.authEnabledFromSystemProperty();
+        DiscordPlatform platform = new DiscordPlatform(guildManager, messageService, eventBroadcaster,
+                dataDir, uploadDir, authOn);
+        server.setDiscordPlatform(platform);
+        System.out.println(authOn
+                ? " Sign-in:               required (login at http://localhost:" + port + "/login.html)"
+                : " Sign-in:               DISABLED (legacy mode, -Dconmod.auth=off)");
 
         try {
             server.start();

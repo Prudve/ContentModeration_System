@@ -130,6 +130,9 @@ htmlcov/
 # ==============================================================================
 discord_platform/bin/
 discord_platform/uploads/
+# [Krishna] runtime accounts (password hashes) and Discord audit log - never commit
+discord_platform/data/
+discord_platform/test-bin/
 *.class
 .vs/
 *.zip

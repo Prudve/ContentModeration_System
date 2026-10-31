@@ -1,10 +1,13 @@
 package com.conmod.discord.server;
 
+import com.conmod.discord.auth.LoginSystem.AuthFilter;
+import com.conmod.discord.messaging.DiscordPlatform;
 import com.conmod.discord.model.*;
 import com.conmod.discord.service.EventBroadcaster;
 import com.conmod.discord.service.GuildManager;
 import com.conmod.discord.service.MessagePostingResult;
 import com.conmod.discord.service.MessageService;
+import com.sun.net.httpserver.HttpContext;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
@@ -35,6 +38,9 @@ public class DiscordHttpServer {
     private final Path uploadDir;
     private HttpServer server;
 
+    // [Krishna] Discord features: sign-in, delivery states, reports, appeals, staff decisions (null = old behaviour).
+    private DiscordPlatform platform;
+
     public DiscordHttpServer(int port, 
                              GuildManager guildManager, 
                              MessageService messageService, 
@@ -49,6 +55,23 @@ public class DiscordHttpServer {
         this.uploadDir = uploadDir;
     }
 
+    /** [Krishna] Plugs in the Discord features (sign-in, statuses, reports, appeals). Call before {@link #start()}. */
+    public void setDiscordPlatform(DiscordPlatform platform) {
+        this.platform = platform;
+    }
+
+    /** [Krishna] Adds the role-based access filter to a context when the Discord features are plugged in. */
+    private void secure(HttpContext ctx, AuthFilter.Access access) {
+        if (platform != null) {
+            ctx.getFilters().add(platform.filter(access));
+        }
+    }
+
+    /** [Krishna] True when the request carries a valid session (set by AuthFilter). */
+    private boolean signedIn(HttpExchange exchange) {
+        return platform != null && AuthFilter.session(exchange).isPresent();
+    }
+
     public void start() throws IOException {
         Files.createDirectories(uploadDir);
         server = HttpServer.create(new InetSocketAddress(port), 0);
@@ -57,19 +80,27 @@ public class DiscordHttpServer {
                 : Executors.newFixedThreadPool(16));
 
         // Static & Core Web Handlers
-        server.createContext("/", new StaticWebHandler());
-        server.createContext("/uploads", new UploadFileHandler());
-        server.createContext("/api/guild", new GuildHandler());
-        server.createContext("/api/channels/messages", new MessageHandler());
-        server.createContext("/api/upload", new ImageUploadHandler());
-        server.createContext("/api/events", new EventsHandler());
-        server.createContext("/api/thresholds", new ThresholdsHandler());
-        server.createContext("/api/stats", new StatsHandler());
+        // [Krishna] Each context now gets an access rule: chat routes need a session,
+        // moderation routes need a Moderator/Admin session (SRS F17). Pages are guarded too.
+        HttpContext root = server.createContext("/", new StaticWebHandler());
+        if (platform != null) root.getFilters().add(platform.pageFilter());
+        secure(server.createContext("/uploads", new UploadFileHandler()), AuthFilter.Access.SIGNED_IN);
+        secure(server.createContext("/api/guild", new GuildHandler()), AuthFilter.Access.SIGNED_IN);
+        secure(server.createContext("/api/channels/messages", new MessageHandler()), AuthFilter.Access.SIGNED_IN);
+        secure(server.createContext("/api/upload", new ImageUploadHandler()), AuthFilter.Access.SIGNED_IN);
+        secure(server.createContext("/api/events", new EventsHandler()), AuthFilter.Access.SIGNED_IN);
+        secure(server.createContext("/api/thresholds", new ThresholdsHandler()), AuthFilter.Access.SIGNED_IN);
+        secure(server.createContext("/api/stats", new StatsHandler()), AuthFilter.Access.STAFF);
 
         // Dedicated Moderation & JavaFX Desktop Application Handlers
-        server.createContext("/api/moderation/queue", new ModerationQueueHandler());
-        server.createContext("/api/moderation/review", new ModerationReviewHandler());
-        server.createContext("/api/moderation/stats", new StatsHandler());
+        secure(server.createContext("/api/moderation/queue", new ModerationQueueHandler()), AuthFilter.Access.STAFF);
+        secure(server.createContext("/api/moderation/review", new ModerationReviewHandler()), AuthFilter.Access.STAFF);
+        secure(server.createContext("/api/moderation/stats", new StatsHandler()), AuthFilter.Access.STAFF);
+
+        // [Krishna] New endpoints: /api/auth/*, /api/discord/*, /api/staff/*
+        if (platform != null) {
+            platform.registerRoutes(server);
+        }
 
         server.start();
         System.out.println("================================================================================");
@@ -246,6 +277,13 @@ public class DiscordHttpServer {
                 sb.append("]}");
                 sendJsonResponse(exchange, 200, sb.toString());
             } else if ("POST".equalsIgnoreCase(method)) {
+                // [Krishna] Signed-in users go through SendMessageService: server-side author,
+                // validation, mute/rate limit, delivery state tracking and safe reasons.
+                if (signedIn(exchange)) {
+                    platform.sendHandler().handle(exchange);
+                    return;
+                }
+                // Legacy path (only reachable with -Dconmod.auth=off)
                 // Post a new message with live content moderation check
                 String body = readRequestBody(exchange);
                 handleNewMessagePost(exchange, body);
@@ -300,6 +338,12 @@ public class DiscordHttpServer {
 
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
                 exchange.sendResponseHeaders(405, -1);
+                return;
+            }
+
+            // [Krishna] Validated PNG/JPG (max 5 MB, content-checked) upload for signed-in users.
+            if (signedIn(exchange)) {
+                platform.uploadHandler().handle(exchange);
                 return;
             }
 
@@ -497,6 +541,13 @@ public class DiscordHttpServer {
                 return;
             }
 
+            // [Krishna] Staff decision with the signed-in moderator's identity; refuses items that
+            // were already handled and mirrors the result to the sender's message status.
+            if (signedIn(exchange)) {
+                platform.reviewHandler().handle(exchange);
+                return;
+            }
+
             String body = readRequestBody(exchange);
             String reviewId = extractJsonString(body, "reviewId");
             if (reviewId == null || reviewId.isEmpty()) {
@@ -525,6 +576,11 @@ public class DiscordHttpServer {
             if (item == null) {
                 sendJsonResponse(exchange, 404, "{\"error\":\"Review item not found with id: " + reviewId + "\"}");
                 return;
+            }
+
+            // [Krishna] Keep the sender's status list in sync even on the legacy path.
+            if (platform != null) {
+                platform.sendMessages().afterLegacyReview(item, moderator);
             }
 
             sendJsonResponse(exchange, 200, "{\"success\":true,\"action\":\"" + action.toUpperCase() + "\",\"item\":" + item.toJson() + "}");
