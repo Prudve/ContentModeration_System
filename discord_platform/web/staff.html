@@ -163,10 +163,19 @@
         body.innerHTML = items.length ? items.map(it => {
             const m = it.message || {};
             const v = it.verdict;
+            const attachmentUrl = m.attachment && m.attachment.url;
+            const imagePreview = typeof attachmentUrl === 'string' &&
+                /^\/uploads\/img_[a-f0-9]{8,12}\.(png|jpe?g)$/i.test(attachmentUrl)
+                ? '<a href="' + esc(attachmentUrl) + '" target="_blank" rel="noopener noreferrer">' +
+                  '<img src="' + esc(attachmentUrl) + '" alt="Image awaiting moderation" ' +
+                  'loading="lazy" style="display:block;max-width:100%;max-height:320px;' +
+                  'object-fit:contain;margin:10px 0;border-radius:8px"></a>'
+                : '';
             return `<div class="cm-item PENDING_REVIEW">
                 <div class="cm-item-top"><span class="cm-pill source">automatic</span>
                     <span>@${esc(m.author && m.author.username)}</span><span>· #${esc(it.channelName)}</span><span>· ${esc(it.formattedSubmittedAt)}</span></div>
                 <div class="cm-item-text">${esc(m.content || '[image]')}</div>
+                ${imagePreview}
                 <div class="cm-item-reason">${v ? esc(v.violationDetails) + ' · tier: ' + esc(v.tier) : 'Automatic check failed - no verdict (held by the fail-safe).'}</div>
                 <div class="cm-item-actions">
                     ${noteBox('n-' + it.id)}
