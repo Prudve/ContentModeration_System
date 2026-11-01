@@ -1,7 +1,7 @@
 import time
 from pathlib import Path
 import torch
-from transformers import AutoModelForSequenceClassification, AutoTokenizer, AutoConfig, pipeline
+from transformers import AutoModelForSequenceClassification, AutoTokenizer, pipeline
 
 # 1. Hardware Definition
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -12,22 +12,7 @@ MODEL_DIR = Path(__file__).resolve().parent.parent
 tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR)
 
 # 2. Push Toxicity Model to GPU
-weights_file = MODEL_DIR / "model.safetensors"
-bin_file = MODEL_DIR / "pytorch_model.bin"
-
-if weights_file.exists() or bin_file.exists():
-    model = AutoModelForSequenceClassification.from_pretrained(MODEL_DIR).to(device)
-else:
-    print("\n" + "="*70)
-    print("[NOTICE] 'model/model.safetensors' not found in model/ directory.")
-    print("[NOTICE] Initializing model architecture from model/config.json for testing.")
-    print("[NOTICE] To use fine-tuned weights, place 'model.safetensors' in the model/ directory.")
-    print("="*70 + "\n")
-    config = AutoConfig.from_pretrained(MODEL_DIR)
-    model = AutoModelForSequenceClassification.from_config(config).to(device)
-    if hasattr(model, 'classifier') and hasattr(model.classifier, 'out_proj'):
-        model.classifier.out_proj.bias.data.fill_(-4.0)
-
+model = AutoModelForSequenceClassification.from_pretrained(MODEL_DIR).to(device)
 model.eval()
 
 # 3. Push Sentiment Pipeline to GPU (device=0 maps to the first CUDA device)
@@ -65,12 +50,6 @@ def evaluate_tier2(text: str) -> tuple[dict, dict, int]:
         item['label'].lower(): round(float(item['score']), 4)
         for item in raw_sentiment
     }
-
-    # If running in fallback mode without fine-tuned weights, leverage the trained sentiment model
-    if not (weights_file.exists() or bin_file.exists()):
-        neg = sentiment.get("negative", 0.0)
-        if neg >= 0.60:
-            scores["toxic"] = max(scores.get("toxic", 0.0), round(neg, 4))
 
     latency_ms = int((time.time() - t_start) * 1000)
     return scores, sentiment, latency_ms
