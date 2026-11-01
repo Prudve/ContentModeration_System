@@ -29,6 +29,8 @@ pyvenv.cfg
 # Training output checkpoints (can be multiple gigabytes)
 training/results/
 checkpoint-*/
+checkpoints/
+model/image_model/checkpoints/
 *.pt
 *.pth
 optimizer.pt
@@ -40,10 +42,15 @@ scheduler.pt
 *.safetensors
 
 # ==============================================================================
-# Model Training Datasets & CSV Files
+# Model Training Datasets, Local Testing Images & CSV Files
 # ==============================================================================
-# Training and evaluation dataset CSV files (e.g., train.csv ~66MB, test_chat.csv, etc.)
-model/data/*.csv
+# Training and evaluation dataset files (kept locally for testing/eval, not pushed)
+model/data/
+model/datasets/
+model/image_model/data/
+model/image_model/data_v3/
+data_v3/
+model/image_model/evaluation/*.png
 
 # Ignore model tokenizer and configuration artifacts
 model/vocab.json
@@ -55,11 +62,13 @@ model/config.json
 model/training_args.bin
 
 # ==============================================================================
-# Repomix (AI Code Packing)
+# Repomix (AI Code Packing) & Scratch
 # ==============================================================================
 repomix-output.*
 repomix-output/
 repomix-instruction.md
+scratch/
+.system_generated/
 
 # ==============================================================================
 # Local Caches & Downloads
@@ -88,15 +97,18 @@ app/tempCodeRunnerFile.py
 # JetBrains / PyCharm
 .idea/
 *.iml
+.vs/
 
-# General Editor Backups
+# Sublime / Eclipse / General Editor Backups
+*.sublime-project
+*.sublime-workspace
 *.swp
 *.swo
 *~
 *.bak
 
 # ==============================================================================
-# Operating System Files (Windows & macOS)
+# Operating System Files (Windows, macOS, Linux)
 # ==============================================================================
 Thumbs.db
 Thumbs.db:encryptable
@@ -107,6 +119,7 @@ $RECYCLE.BIN/
 .DS_Store
 .AppleDouble
 .LSOverride
+.directory
 
 # ==============================================================================
 # Secrets and Environment Variables
@@ -119,22 +132,44 @@ $RECYCLE.BIN/
 # Logs & Testing
 # ==============================================================================
 *.log
+logs/
+hs_err_pid*.log
+replay_pid*.log
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 
 .repomixignore
 
 # ==============================================================================
-# Java Discord Platform Build, Uploads & Archives
+# Java Chat Platform Build, Runtime Data, Uploads & Archives
 # ==============================================================================
-discord_platform/bin/
-discord_platform/uploads/
-# [Krishna] runtime accounts (password hashes) and Discord audit log - never commit
-discord_platform/data/
-discord_platform/test-bin/
+chat_app/bin/
+chat_app/uploads/
+# Runtime accounts (password hashes), chat audit log, and feedback logs
+chat_app/data/
+chat_app/test-bin/
 *.class
-.vs/
+*.jar
+*.war
+*.ear
 *.zip
+*.tar
+*.tar.gz
+*.rar
+*.7z
+*.jsonl
+*.tsv
+*.tmp
+*.temp
+*.csv.tmp
 ContentModeration_System/
+test-bin/
+bin/
+build/
+out/
+target/
+
 

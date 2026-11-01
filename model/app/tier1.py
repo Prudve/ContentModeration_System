@@ -23,6 +23,15 @@ SCAM_PATTERNS = [
     r"\bmake\s+\$?\d+\s+(fast|daily|working\s+from\s+home)\b",
     r"\bclick\s+here\s+to\s+claim\b",
     r"\bwinner\s+selected\b",
+    r"\b(super\s*)?sweepstakes\b",
+    r"\b(big\s+)?winner\s+of\b",
+    r"\bchance\s+to\s+win\b",
+    r"\benter\s+you[rf]?\s+email\b",
+    r"\b(win|prize\s+of)\s+[\$£€]?\d+[\d,.]*\b",
+    r"\bsupermarket\s+of\s+your\s+choice\b",
+    r"\b(send|share)\s+(your\s+)?(otp|password)\b",
+    r"\bguaranteed\s+(profit|returns?)\b",
+    r"\b(pay|transfer)\s+(verification\s+fee|money\s+to\s+claim|to\s+receive\s+your\s+prize)\b",
 ]
 
 # Compile patterns once at startup

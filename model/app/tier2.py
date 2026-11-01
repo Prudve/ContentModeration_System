@@ -3,24 +3,32 @@ from pathlib import Path
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer, pipeline
 
-# 1. Hardware Definition
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+# 1. Hardware Definition: CUDA -> Apple MPS -> CPU
+def get_optimal_device() -> torch.device:
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+device = get_optimal_device()
 torch.set_num_threads(4)
 
 MODEL_DIR = Path(__file__).resolve().parent.parent
 
 tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR)
 
-# 2. Push Toxicity Model to GPU
+# 2. Push Toxicity Model to optimal device
 model = AutoModelForSequenceClassification.from_pretrained(MODEL_DIR).to(device)
 model.eval()
 
-# 3. Push Sentiment Pipeline to GPU (device=0 maps to the first CUDA device)
+# 3. Push Sentiment Pipeline to optimal device
+sentiment_device = 0 if device.type == "cuda" else ("mps" if device.type == "mps" else -1)
 sentiment_analyzer = pipeline(
     "sentiment-analysis",
     model="cardiffnlp/twitter-roberta-base-sentiment-latest",
     top_k=3,
-    device=0 if torch.cuda.is_available() else -1
+    device=sentiment_device
 )
 
 LABEL_ORDER = ['toxic', 'severe_toxic', 'obscene', 'threat', 'insult', 'identity_hate']

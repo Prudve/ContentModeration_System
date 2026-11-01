@@ -30,6 +30,12 @@ SCAM_PHRASES = (
     "pay verification fee",
     "transfer money to claim",
     "pay to receive your prize",
+    "sweepstakes",
+    "super sweepstakes",
+    "winner of",
+    "chance to win",
+    "supermarket of your choice",
+    "enter your email",
 )
 
 # OCR mode
@@ -54,10 +60,31 @@ def moderate(text: str, image_bytes: bytes | None = None) -> dict:
         normalized_text="",
         flags=None,
     ):
+        # Extract up to 3 most influential text tokens/triggers to aid human moderation
+        tokens = []
+        if flags:
+            for f in flags:
+                if "matched_phrases" in f:
+                    tokens.extend(f["matched_phrases"])
+                elif "category" in f and ":" in str(f.get("category", "")):
+                    tokens.append(str(f["category"]).split(":", 1)[1])
+        if not tokens and reasons:
+            for r in reasons:
+                if ":" in r:
+                    tokens.append(r.split(":", 1)[0])
+                else:
+                    tokens.append(r)
+        if not tokens and normalized_text:
+            words = [w for w in normalized_text.split() if len(w) > 3]
+            tokens.extend(words[:3])
+        seen = set()
+        explanatory_indicators = [t for t in tokens if not (t in seen or seen.add(t))][:3]
+
         return {
             "decision": decision,
             "tier": tier,
             "reasons": reasons,
+            "explanatory_indicators": explanatory_indicators,
             "scores": scores if scores is not None else {},
             "sentiment": sentiment if sentiment is not None else {},
             "original_text": text,
@@ -116,7 +143,10 @@ def moderate(text: str, image_bytes: bytes | None = None) -> dict:
     image_flags = []
     if image_scores is not None:
         phishing_score = float(image_scores.get("phishing_ui", 0.0))
-        if phishing_score >= PHISHING_REVIEW_THRESHOLD:
+        has_input_fields = bool(layout_evidence and layout_evidence.get("possible_input_fields", 0) > 0)
+        if phishing_score >= PHISHING_REVIEW_THRESHOLD or (
+            phishing_score >= 0.30 and has_input_fields and image_class == "phishing_ui"
+        ):
             image_flags.append({
                 "source": "image_model",
                 "category": "phishing_ui",
@@ -182,20 +212,29 @@ def moderate(text: str, image_bytes: bytes | None = None) -> dict:
 
     if image_bytes is not None:
         # Scam detection
-        if image_class == "promo_flyer" and normalized_text:
+        if normalized_text:
             matches = [
                 phrase for phrase in SCAM_PHRASES
                 if phrase in normalized_text.lower()
             ]
             if matches:
+                category = "suspected_scam_flyer" if image_class == "promo_flyer" else "suspected_scam_image"
+                reason = "promo_flyer_with_scam_text" if image_class == "promo_flyer" else "image_with_scam_text"
+                is_hard_scam = any(
+                    p in normalized_text.lower()
+                    for p in (
+                        "sweepstakes", "super sweepstakes", "big winner of",
+                        "pay to receive your prize", "transfer money to claim", "guaranteed profit"
+                    )
+                )
                 fusion_flags.append({
                     "source": "fusion",
-                    "category": "suspected_scam_flyer",
-                    "score": round(image_confidence, 4),
+                    "category": category,
+                    "score": round(image_confidence, 4) if image_confidence is not None else 0.0,
                     "matched_phrases": matches,
-                    "action": "review",
+                    "action": "block" if is_hard_scam else "review",
                 })
-                fusion_reasons.append("promo_flyer_with_scam_text")
+                fusion_reasons.append(reason)
 
         # OCR confidence
         if ocr_text and ocr_details:
@@ -322,7 +361,9 @@ def moderate(text: str, image_bytes: bytes | None = None) -> dict:
     # Final fusion
     flags.extend(combined_image_flags)
     reasons.extend(image_reasons)
-    if combined_image_flags and decision == "allow":
+    if any(f.get("action") == "block" for f in combined_image_flags):
+        decision = "block"
+    elif combined_image_flags and decision == "allow":
         decision = "review"
 
     return response(

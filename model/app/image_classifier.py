@@ -2,7 +2,7 @@
 from io import BytesIO
 from functools import lru_cache
 
-from image_model.image_moderation_starter.predict import (
+from image_model.predict import (
     classify,
     load_model
 )

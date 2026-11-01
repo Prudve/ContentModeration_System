@@ -56,40 +56,46 @@ A high-throughput, low-latency content moderation pipeline featuring real-time i
 
 ```
 conmod/
-├── frontend/
+├── chat_app/                # Java OOP real-time chat & moderation platform
+│   ├── src/com/conmod/chat/ # Domain models, services, auth, HTTP server, and pipeline client
+│   ├── test/com/conmod/chat/# Comprehensive integration and unit test suite
+│   ├── web/                 # Static web client (HTML, CSS, JS) and staff moderation console
+│   ├── run.sh               # Cross-platform runner script (port 8080)
+│   └── test.sh              # Test suite runner script
+├── frontend/                # Standalone Python FastAPI demo web interface
 │   ├── chat.html            # Real-time WebSocket chat client UI
 │   └── dashboard.html       # Moderator human-in-the-loop review dashboard
-├── model/                   # Everything model, backend, data, training & eval
-│   ├── app/                 # FastAPI server, pipeline coordinator, and rules
-│   │   ├── main.py
-│   │   ├── pipeline.py
-│   │   ├── normalize.py
-│   │   ├── ocr.py
-│   │   ├── tier1.py
-│   │   └── tier2.py
-│   ├── data/                # Benchmark & training datasets
-│   │   ├── test_chat.csv
-│   │   ├── test_chat_full.csv
-│   │   └── train.csv
+├── model/                   # Machine learning models, FastAPI inference, data, training & eval
+│   ├── app/                 # FastAPI server, multi-tier pipeline coordinator, and rules
+│   │   ├── main.py          # FastAPI application entrypoint & WebSocket handlers
+│   │   ├── pipeline.py      # Multi-tier moderation pipeline coordinator
+│   │   ├── normalize.py     # De-obfuscation and text normalization
+│   │   ├── ocr.py           # Optical Character Recognition (EasyOCR)
+│   │   ├── ocr_enhanced.py  # Advanced multi-pass OCR
+│   │   ├── phishing_layout.py # Visual layout analysis for phishing detection
+│   │   ├── image_classifier.py # Image moderation classification connector
+│   │   ├── tier1.py         # Fast-path regex rules (< 1ms)
+│   │   └── tier2.py         # Deep semantic classification (DistilRoBERTa)
+│   ├── image_model/         # MobileNetV3 image classifier
+│   │   ├── checkpoints/     # Trained model weights (image_model.pt)
+│   │   ├── data_v3/         # Image dataset (local testing/training, gitignored)
+│   │   ├── evaluate.py      # Image evaluation & confusion matrix
+│   │   ├── predict.py       # Image classification inference module
+│   │   └── train.py         # MobileNetV3 transfer learning trainer
 │   ├── eval/                # Evaluation & benchmark suite
-│   │   ├── evaluate.py
-│   │   └── generate_data.py
-│   ├── training/            # Baseline & fine-tuning notebooks
-│   │   ├── baseline.ipynb
-│   │   └── finetuning.ipynb
-│   ├── config.json          # DistilRoBERTa model configuration
-│   ├── model.safetensors    # Fine-tuned model weights (~314MB)
-│   ├── tokenizer.json       # Fast tokenizer
-│   ├── tokenizer_config.json
-│   ├── vocab.json
-│   ├── merges.txt
-│   ├── special_tokens_map.json
-│   └── test.py              # Test script inside model
-├── requirements.txt         # Project dependencies
-├── test.py                  # Quick smoke test script
+│   │   ├── benchmark_pipeline.py # Full pipeline benchmark
+│   │   ├── benchmark_fusion.py   # Text + image fusion benchmark
+│   │   ├── benchmark_ocr.py      # OCR comparative benchmark
+│   │   ├── build_dataset.py      # Dataset builder
+│   │   ├── evaluate.py           # Benchmark runner
+│   │   └── generate_data.py      # Test data generator
+│   └── training/            # Baseline & fine-tuning Jupyter notebooks
+│       ├── baseline.ipynb
+│       └── finetuning.ipynb
+├── requirements.txt         # Python project dependencies
 ├── .gitattributes           # Git LFS tracking rules
-├── .gitignore               # Repository ignore rules
-└── README.md                # This setup guide
+├── .gitignore               # Repository ignore rules (excludes local datasets, build artifacts)
+└── README.md                # Project documentation and architecture guide
 ```
 
 ---
@@ -253,7 +259,7 @@ Once started, open your browser and navigate to:
 
 | Interface | URL | Description |
 | :--- | :--- | :--- |
-| **Discord Clone UI** | [http://localhost:8080/](http://localhost:8080/) | Authentic Discord messaging clone in Java (OOP). Features live text & image posting, AutoMod threshold enforcement, audit logs, and test presets. |
+| **Real-Time Chat App UI** | [http://localhost:8080/](http://localhost:8080/) | Full-featured real-time chat platform in Java (OOP). Features live text & image posting, AutoMod threshold enforcement, audit logs, and test presets. |
 | **Moderated Chat** | [http://127.0.0.1:8000/](http://127.0.0.1:8000/) | Live chat shell. Messages are moderated in real time. Supports image uploads for OCR analysis. |
 | **Moderator Dashboard** | [http://127.0.0.1:8000/dashboard](http://127.0.0.1:8000/dashboard) | Human-in-the-loop queue. Review, approve, or reject flagged borderline messages. |
 | **Interactive API Docs** | [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) | Swagger UI for exploring and testing API endpoints. |
@@ -261,18 +267,20 @@ Once started, open your browser and navigate to:
 
 ---
 
-### Running the Java Discord Platform
+### Running the Java Chat Platform
 
-The Discord clone is implemented in **Java 24** using Object-Oriented Programming (OOP) with domain models, strategy patterns, a thread-safe in-memory message store, and real-time SSE streaming.
+The chat application is implemented in **Java 24** using Object-Oriented Programming (OOP) with domain models, strategy patterns, a thread-safe in-memory message store, and real-time SSE streaming.
 
 #### Quick Start:
-Run the Windows batch launcher:
-```cmd
-run_discord.bat
+Run using the provided shell script:
+```bash
+./chat_app/run.sh
 ```
-Or via PowerShell:
-```powershell
-.\run_discord.ps1
+Or compile and run directly with standard Java:
+```bash
+mkdir -p chat_app/bin
+javac -encoding UTF-8 -d chat_app/bin $(find chat_app/src -name "*.java")
+java -cp chat_app/bin com.conmod.chat.Main 8080
 ```
 
 Once running, navigate to **[http://localhost:8080/](http://localhost:8080/)**.
@@ -285,15 +293,15 @@ Once running, navigate to **[http://localhost:8080/](http://localhost:8080/)**.
 
 ---
 
-## Data Flow Architecture: End-to-End Discord & JavaFX Review Pipeline
+## Data Flow Architecture: End-to-End Chat & Moderator Review Pipeline
 
-The ConMod platform coordinates an end-to-end multi-tier pipeline connecting the web-based Discord messaging client, the Java OOP backend server, the deep learning classification model, and the standalone **JavaFX Moderator Desktop Application** downloaded by administrators.
+The ConMod platform coordinates an end-to-end multi-tier pipeline connecting the web-based chat messaging client, the Java OOP backend server, the deep learning classification model, and the standalone **JavaFX Moderator Desktop Application** downloaded by administrators.
 
 ### 1. Architectural Diagram
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                                       DISCORD CLIENT (WEB BROWSER)                                     │
+│                                       CHAT APP CLIENT (WEB BROWSER)                                     │
 │  - Real-time text and media messaging                                                                  │
 │  - Dynamic channel switching (#general, #ai-discussion, #memes-and-media, #🛡️-moderation-logs)         │
 │  - No login required (custom display name & avatar color)                                              │
@@ -303,10 +311,10 @@ The ConMod platform coordinates an end-to-end multi-tier pipeline connecting the
                                     │ (content, author, attachment)     │ (message_created, review_resolved)
                                     ▼                                   │
 ┌───────────────────────────────────────────────────────────────────────┴────────────────────────────────┐
-│                                 JAVA DISCORD SERVER (com.conmod.discord.Main)                          │
+│                                 JAVA CHAT SERVER (com.conmod.chat.Main)                          │
 │                                                                                                        │
 │  ┌───────────────────────────────┐        ┌─────────────────────────┐        ┌───────────────────────┐ │
-│  │      DiscordHttpServer        │        │     MessageService      │        │ ModerationQueueService│ │
+│  │      ChatHttpServer        │        │     MessageService      │        │ ModerationQueueService│ │
 │  │  - REST & SSE Handlers        │───────►│  - Workflow coordinator │───────►│  - In-memory holding  │ │
 │  │  - Lightweight HTTP Server    │        │  - Decision enforcement│        │  - Status tracking    │ │
 │  └───────────────────────────────┘        └───────────┬─────────────┘        └───────────────────────┘ │
@@ -350,7 +358,7 @@ The ConMod platform coordinates an end-to-end multi-tier pipeline connecting the
 │                                                                                                        │
 │  - Downloaded and run natively by Administrators / Moderators on Windows / macOS / Linux               │
 │  - Connects to http://localhost:8080/api/events (SSE) to receive real-time review items               │
-│  - Modern Discord Dark Theme UI with split-pane layout:                                                │
+│  - Modern Sleek Dark Theme UI with split-pane layout:                                                │
 │      * Left: Real-time Pending Review Queue Table with severity badges & timestamps                    │
 │      * Right Top: Deep AI Score Breakdown Card (Toxic, Threat, Insult, Hate meters)                   │
 │      * Right Bottom: Action Toolbar: [ ✅ APPROVE (A) ]  [ 🛑 REJECT (R) ]  [ ⚠️ WARN USER ]           │
@@ -365,8 +373,8 @@ The ConMod platform coordinates an end-to-end multi-tier pipeline connecting the
        │                                                                           │
        │  If APPROVED:                                                             │
        │    1. Message status updated to APPROVED.                                 │
-       │    2. Message posted to target Discord channel (#general).                │
-       │    3. Broadcasted via SSE (message_created) to all Discord web clients.   │
+       │    2. Message posted to target chat channel (#general).                │
+       │    3. Broadcasted via SSE (message_created) to all chat web clients.   │
        │    4. Logged to #🛡️-moderation-logs: "✅ [Moderator Approved] By Admin"    │
        │    5. SSE event "review_resolved" emitted to Desktop App.                 │
        │                                                                           │
@@ -381,7 +389,7 @@ The ConMod platform coordinates an end-to-end multi-tier pipeline connecting the
 
 ### 2. Backend Endpoints for the JavaFX Desktop Application
 
-The Java Discord Platform exposes dedicated, lightweight REST and SSE streaming endpoints specifically designed for the JavaFX Desktop Moderator client:
+The Java Chat Platform exposes dedicated, lightweight REST and SSE streaming endpoints specifically designed for the JavaFX Desktop Moderator client:
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
@@ -478,7 +486,7 @@ Below is the complete, comprehensive specification prompt that can be provided t
 You are an expert Java Desktop Architect specializing in JavaFX 21+, reactive asynchronous architecture, and professional UI/UX design.
 
 ### Objective
-Create a standalone, native desktop application in JavaFX named **ConMod Admin Cockpit**. The application will be downloaded and executed by platform administrators to monitor, inspect, and moderate flagged Discord messages in real-time.
+Create a standalone, native desktop application in JavaFX named **ConMod Admin Cockpit**. The application will be downloaded and executed by platform administrators to monitor, inspect, and moderate flagged chat messages in real-time.
 
 ### Target Backend
 The desktop app connects to the ConMod Java Messaging Platform running at:
@@ -520,7 +528,7 @@ The desktop app connects to the ConMod Java Messaging Platform running at:
        - Inference latency and evaluated pipeline tier badge (`DistilRoBERTa Tier 2` or `Fast-Path Tier 1`).
    - **Bottom Action Bar**:
      * `✅ Approve Message (HotKey: Enter or 'A')`:
-       Sends `POST /api/moderation/review` with `action="APPROVE"`. Publishes message to Discord.
+       Sends `POST /api/moderation/review` with `action="APPROVE"`. Publishes message to the chat channel.
      * `🛑 Reject / Drop (HotKey: Delete or 'R')`:
        Sends `POST /api/moderation/review` with `action="REJECT"`. Drops message and logs audit event.
      * `⚠️ Warn User`:
@@ -531,10 +539,10 @@ The desktop app connects to the ConMod Java Messaging Platform running at:
    - Play a subtle notification chime when a new message enters the review queue.
    - Windows system tray notification: `"[ConMod Alert] New message held for review from @User in #general"`.
 
-4. **Visual Aesthetics (Discord Dark Mode)**:
-   - Window background: `#313338` (Discord primary)
-   - Left Sidebar: `#2B2D31` (Discord secondary)
-   - Header & Cards: `#1E1F22` (Discord darker)
+4. **Visual Aesthetics (Modern Dark Theme)**:
+   - Window background: `#313338` (Chat App primary)
+   - Left Sidebar: `#2B2D31` (Chat App secondary)
+   - Header & Cards: `#1E1F22` (Chat App darker)
    - Accent Blurple: `#5865F2`
    - Success Green: `#57F287`
    - Danger Red: `#ED4245`
@@ -570,7 +578,7 @@ conmod-desktop-javafx/
     │   ├── main_view.fxml
     │   └── settings_dialog.fxml
     ├── css/
-    │   └── discord_theme.css
+    │   └── chat_theme.css
     └── sounds/
         └── alert.wav
 ```
@@ -656,7 +664,7 @@ public class ModerationApiClient {
 }
 ```
 
-Implement the above JavaFX application completely to establish full operational synergy with the ConMod Java Discord Platform.
+Implement the above JavaFX application completely to establish full operational synergy with the ConMod Java Chat Platform.
 ````
 
 ---

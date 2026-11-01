@@ -238,16 +238,23 @@ async def upload_image(request: Request, file: UploadFile = File(...)):
     return {"filename": file.filename, "moderation_result": result}
 
 
+@app.get("/api/v1/health")
+async def health_v1():
+    return await health()
+
+
 class TextModerationInput(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
 
 @app.post("/api/moderate/text")
+@app.post("/api/v1/moderate/text")
 async def moderate_text(request: Request, payload: TextModerationInput):
     return await run_moderation(payload.text, None, trace_id_for(request))
 
 
 @app.post("/api/moderate/image")
+@app.post("/api/v1/moderate/image")
 async def moderate_image(request: Request, file: UploadFile = File(...)):
     return await analyze_upload(file, request)
 
