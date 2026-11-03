@@ -14,13 +14,13 @@
 </head>
 <body>
     <div class="app-container">
-        <!-- 1. Leftmost Servers Sidebar -->
+        <!-- 1. Leftmost Servers Sidebar (Cleaned & uncluttered) -->
         <nav class="servers-sidebar" aria-label="Servers Sidebar">
             <!-- Chat Home Button -->
-            <div class="server-item" title="Direct Messages">
+            <div class="server-item" title="Direct Messages / Home">
                 <div class="server-pill"></div>
                 <div class="server-icon home">
-                    <svg viewBox="0 0 24 24">
+                    <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor">
                         <path d="M19.73 4.87a18.2 18.2 0 0 0-4.6-1.44c-.21.4-.4.8-.59 1.22-1.61-.24-3.24-.24-4.84 0-.19-.42-.39-.82-.6-1.22-1.61.42-3.17.91-4.6 1.44C1.57 9.27.79 13.55 1.15 17.77A18.57 18.57 0 0 0 6.8 20.6c.45-.61.85-1.26 1.2-1.94-1-.38-1.95-.9-2.82-1.55.24-.17.47-.35.69-.54 3.83 1.77 7.97 1.77 11.76 0 .22.19.45.37.69.54-.87.65-1.82 1.17-2.82 1.55.35.68.75 1.33 1.2 1.94 2.06-.61 3.96-1.61 5.65-2.83.43-4.83-.75-9.08-3.42-12.9zM8.02 15.33c-1.18 0-2.15-1.08-2.15-2.4 0-1.32.95-2.4 2.15-2.4 1.21 0 2.17 1.09 2.15 2.4 0 1.32-.95 2.4-2.15 2.4zm7.97 0c-1.18 0-2.15-1.08-2.15-2.4 0-1.32.95-2.4 2.15-2.4 1.21 0 2.17 1.09 2.15 2.4 0 1.32-.94 2.4-2.15 2.4z"/>
                     </svg>
                 </div>
@@ -29,31 +29,20 @@
             <div class="server-separator"></div>
 
             <!-- Active Server: ConMod Community -->
-            <div class="server-item active" title="ConMod Community">
+            <div class="server-item active" title="ConMod Community Server">
                 <div class="server-pill"></div>
                 <div class="server-icon" style="background: linear-gradient(135deg, #5865F2, #23A55A);">
                     🛡️
                 </div>
             </div>
 
-            <!-- Additional visual Chat channels -->
-            <div class="server-item" title="AI Developers">
+            <!-- Staff Moderation Portal Link -->
+            <a class="server-item" href="/staff.html" title="Staff Moderation Console" id="staffPortalIcon" style="text-decoration:none;">
                 <div class="server-pill"></div>
-                <div class="server-icon">🤖</div>
-            </div>
-
-            <div class="server-item" title="Gaming Lounge">
-                <div class="server-pill"></div>
-                <div class="server-icon">🎮</div>
-            </div>
-
-            <div class="server-item" title="Add a Server">
-                <div class="server-icon" style="color:#23a55a;">+</div>
-            </div>
-
-            <div class="server-item" title="Explore Discoverable Servers">
-                <div class="server-icon" style="color:#23a55a;">🧭</div>
-            </div>
+                <div class="server-icon" style="background: #2b2d31; color: #f0b232;">
+                    ⚖️
+                </div>
+            </a>
         </nav>
 
         <!-- 2. Channels Sidebar -->
@@ -81,9 +70,9 @@
                 </div>
             </div>
 
-            <!-- Current User Panel at Bottom -->
+            <!-- Current User Panel at Bottom (Clean & uncluttered) -->
             <div class="user-panel">
-                <div class="user-profile-clickable" id="userProfileBox" title="Click to change your display name">
+                <div class="user-profile-clickable" id="userProfileBox" title="Click to customize display name">
                     <div class="avatar-wrapper" id="currentUserAvatar" style="background-color: #5865F2;">
                         C
                         <div class="status-indicator"></div>
@@ -94,16 +83,9 @@
                     </div>
                 </div>
                 <div class="user-controls">
-                    <button class="icon-btn" title="Mute Microphone" aria-label="Mute Microphone">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
-                        </svg>
-                    </button>
-                    <button class="icon-btn" title="Deafen Audio" aria-label="Deafen Audio">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M12 3a9 9 0 0 0-9 9v7c0 1.1.9 2 2 2h4v-8H5v-1a7 7 0 0 1 14 0v1h-4v8h4c1.1 0 2-.9 2-2v-7a9 9 0 0 0-9-9z"/>
-                        </svg>
-                    </button>
+                    <a class="icon-btn mod-panel-btn" title="Open Moderator Dashboard" aria-label="Moderator Dashboard" id="userPanelModBtn" href="/staff.html" style="display:none; text-decoration:none; color:#f0b232;">
+                        <span style="font-size:16px;">🛡️</span>
+                    </a>
                     <button class="icon-btn" title="User Settings" aria-label="User Settings" id="settingsBtn">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.44.17-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
@@ -115,7 +97,7 @@
 
         <!-- 3. Main Chat View -->
         <main class="chat-main">
-            <!-- Channel Header -->
+            <!-- Channel Header with Dynamic Context Switcher -->
             <header class="chat-header">
                 <div class="chat-header-left">
                     <span class="chat-channel-name">
@@ -127,9 +109,31 @@
                 </div>
 
                 <div class="chat-header-right">
+                    <!-- Dynamic Context Switcher -->
+                    <div class="context-switcher" id="contextSwitcher" title="Change real-time moderation context sensitivity">
+                        <span class="context-switcher-label">Policy:</span>
+                        <div class="context-toggle-group" id="contextToggleGroup" role="group" aria-label="Moderation Context">
+                            <button type="button" class="context-btn" data-context="academic" id="btnCtxAcademic" title="Academic / Formal: Strict zero-tolerance thresholds">
+                                <span class="context-icon">🎓</span>
+                                <span class="context-name">Academic</span>
+                                <span class="context-tag strict">Strict</span>
+                            </button>
+                            <button type="button" class="context-btn active" data-context="standard" id="btnCtxStandard" title="Standard Community: Calibrated balanced thresholds">
+                                <span class="context-icon">🛡️</span>
+                                <span class="context-name">Standard</span>
+                                <span class="context-tag balanced">Balanced</span>
+                            </button>
+                            <button type="button" class="context-btn" data-context="friendly" id="btnCtxFriendly" title="Friendly / Gaming: Relaxed thresholds for casual banter">
+                                <span class="context-icon">☕</span>
+                                <span class="context-name">Friendly</span>
+                                <span class="context-tag relaxed">Relaxed</span>
+                            </button>
+                        </div>
+                    </div>
+
                     <button class="policy-badge-btn" id="openPolicyBtn2" title="Inspect ConMod Threshold Matrix">
                         <div class="pulse-dot"></div>
-                        <span>Moderation Thresholds</span>
+                        <span>Threshold Matrix</span>
                     </button>
                 </div>
             </header>
@@ -138,7 +142,7 @@
             <div class="chat-body-wrapper">
                 <!-- Messages Scroller -->
                 <section class="messages-scroller" id="messagesScroller">
-                    <!-- Messages will be populated by chat.js -->
+                    <!-- Messages populated dynamically by chat.js -->
                 </section>
 
                 <!-- 4. Right Members Sidebar -->
@@ -154,7 +158,7 @@
                     <img src="" id="previewThumb" class="attachment-thumb" alt="Preview"/>
                     <div class="attachment-preview-info">
                         <span class="attachment-preview-name" id="previewName">image.png</span>
-                        <span class="attachment-preview-note">PNG/JPG image ready (max 5 MB)</span>
+                        <span class="attachment-preview-note">PNG/JPG image ready (OCR text extraction active)</span>
                     </div>
                     <button class="attachment-remove-btn" id="removeAttachmentBtn" title="Remove attachment">✕</button>
                 </div>
@@ -163,7 +167,7 @@
                 <div class="chat-input-bar">
                     <!-- Hidden file input for images -->
                     <input type="file" id="fileInput" accept="image/png,image/jpeg" style="display: none;"/>
-                    <button class="attach-btn" title="Attach an image file" onclick="document.getElementById('fileInput').click()" aria-label="Attach File">+</button>
+                    <button class="attach-btn" title="Attach an image (scanned with EasyOCR)" onclick="document.getElementById('fileInput').click()" aria-label="Attach File">+</button>
 
                     <input type="text" 
                            id="messageInput" 
@@ -179,102 +183,92 @@
                     </button>
                 </div>
 
-                <!-- Quick Test Presets Pills -->
-                <div class="test-presets-bar">
-                    <span class="presets-label">Quick Test Presets:</span>
-                    <button class="preset-pill clean" onclick="setPreset('Hello friends! Hope you are having a wonderful productive day.')">
-                        🟢 Clean Message
+                <!-- Sleek, Uncluttered Presets Toolbar -->
+                <div class="test-presets-bar" id="presetsBar">
+                    <span class="presets-label">⚡ Test Presets:</span>
+                    <button class="preset-pill clean" onclick="setPreset('Hello friends! Hope you are having a wonderful productive day.')" title="Non-violating message that passes all thresholds">
+                        🟢 Clean
                     </button>
-                    <button class="preset-pill review" onclick="setPreset('Shut up you annoying fool, get out of here.')">
-                        🟡 Review Flag [0.50 - 0.944)
+                    <button class="preset-pill review" onclick="setPreset('Shut up you annoying fool, get out of here.')" title="Borderline message: flags review or block depending on active context">
+                        🟡 Borderline Review
                     </button>
-                    <button class="preset-pill insult" onclick="setPreset('You are an absolute foolish idiot and a total loser.')">
-                        🛑 Insult Block (&ge; 0.944)
+                    <button class="preset-pill insult" onclick="setPreset('You are an absolute foolish idiot and a total loser.')" title="Severe personal insult">
+                        🛑 Insult Block
                     </button>
-                    <button class="preset-pill threat" onclick="setPreset('I will kill you and hunt you down.')">
-                        🛑 Threat Block (&ge; 0.950)
+                    <button class="preset-pill threat" onclick="setPreset('I will kill you and hunt you down.')" title="Direct violent threat">
+                        🛑 Threat Block
                     </button>
-                    <button class="preset-pill threat" onclick="setPreset('You are a toxic piece of shit, go to hell.')">
-                        🛑 Toxic Block (&ge; 0.990)
+                    <button class="preset-pill toxic" onclick="setPreset('You are a toxic piece of shit, go to hell.')" title="Explicit severe toxicity">
+                        🛑 Toxic Block
                     </button>
-                    <button class="preset-pill insult" onclick="setPreset('Claim free gift card right now at bit.ly/free-gift')">
-                        🛑 Phishing Fast-Path
+                    <button class="preset-pill scam" onclick="setPreset('Claim free gift card right now at bit.ly/free-gift')" title="Fast-path phishing / scam URL">
+                        🛑 Scam Fast-Path
                     </button>
-                    <button class="preset-pill clean" onclick="triggerSampleImage()">
-                        📷 Attach Sample Image
+                    <button class="preset-pill media" onclick="triggerSampleImage()" title="Generate a demo image attachment to test OCR extraction">
+                        📷 Attach Demo Image
                     </button>
                 </div>
             </div>
         </main>
     </div>
 
-    <!-- 6. ConMod Policy & Thresholds Modal (Exact Table from User Spec) -->
+    <!-- 6. ConMod Policy & Thresholds Modal (Dynamic Context Aware) -->
     <div class="modal-overlay" id="policyModal">
         <div class="modal-card">
             <div class="modal-header">
                 <div class="modal-title">
                     <span>🛡️</span>
-                    <span>ConMod Real-Time Moderation Policy Matrix</span>
+                    <span>ConMod Dynamic Moderation Threshold Matrix</span>
                 </div>
                 <button class="modal-close-btn" id="closePolicyBtn">✕</button>
             </div>
             <div class="modal-body">
-                <p style="font-size: 14px; color: var(--text-normal); line-height: 1.5;">
-                    The platform enforces the exact calibrated multi-tier classification thresholds shown below. Any content whose probability score meets or exceeds the <strong>Reject (block)</strong> threshold is automatically intercepted by AutoMod and <strong>not posted</strong> to the channel.
+                <p style="font-size: 13.5px; color: var(--text-normal); line-height: 1.5; margin-bottom: 12px;">
+                    ConMod dynamically evaluates content through calibrated decision thresholds. Content meeting or exceeding the <strong>Reject (Block)</strong> threshold is intercepted automatically by AutoMod. Select a context below to inspect its exact thresholds:
                 </p>
 
-                <!-- Calibrated Thresholds Table -->
-                <table class="threshold-table">
+                <!-- Context Switcher Tabs inside Modal -->
+                <div class="modal-context-tabs" id="modalContextTabs">
+                    <button type="button" class="modal-tab-btn" data-tab="academic" data-ctx="academic" id="tabAcademic">
+                        <span>🎓 Academic (Strict)</span>
+                    </button>
+                    <button type="button" class="modal-tab-btn active" data-tab="standard" data-ctx="standard" id="tabStandard">
+                        <span>🛡️ Standard / Normal</span>
+                    </button>
+                    <button type="button" class="modal-tab-btn" data-tab="friendly" data-ctx="friendly" id="tabFriendly">
+                        <span>☕ Friendly (Relaxed)</span>
+                    </button>
+                </div>
+
+                <!-- Dynamic Thresholds Table -->
+                <table class="threshold-table" id="modalThresholdTable">
                     <thead>
                         <tr>
                             <th>Category</th>
                             <th>Accept</th>
-                            <th>Moderator review</th>
-                            <th>Reject (block)</th>
+                            <th>Moderator Review</th>
+                            <th>Reject (Block)</th>
                         </tr>
                     </thead>
-                    <tbody>
-                        <tr>
-                            <td><strong>Toxic</strong></td>
-                            <td class="tag-accept">Below 0.50</td>
-                            <td class="tag-review">0.50 to below 0.99</td>
-                            <td class="tag-reject">0.99 and above</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Threat</strong></td>
-                            <td class="tag-accept">Below 0.50</td>
-                            <td class="tag-review">0.50 to below 0.950</td>
-                            <td class="tag-reject">0.950 and above</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Insult</strong></td>
-                            <td class="tag-accept">Below 0.50</td>
-                            <td class="tag-review">0.50 to below 0.944</td>
-                            <td class="tag-reject">0.944 and above</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Identity hate</strong></td>
-                            <td class="tag-accept">Below 0.50</td>
-                            <td class="tag-review">0.50 to below 0.950</td>
-                            <td class="tag-reject">0.950 and above</td>
-                        </tr>
+                    <tbody id="modalTableBody">
+                        <!-- Populated dynamically based on selected context -->
                     </tbody>
                 </table>
 
                 <div class="policy-callout">
-                    <strong>🖼️ Multimodal Image & OCR Moderation:</strong><br>
-                    Images are actively analyzed in real time! EasyOCR extracts embedded text for lexical & semantic filtering, while MobileNetV3 and layout heuristics classify visual content (memes, promo flyers, phishing UI) for automated policy enforcement.
+                    <strong>🖼️ Pure OCR Text & Neural Text Pipeline:</strong><br>
+                    All uploaded images are processed with EasyOCR to extract embedded text. Extracted text is fed directly into the neural text classification pipeline, applying the active context's calibrated thresholds with zero false-positive visual artifacts.
                 </div>
 
-                <div class="policy-callout" style="background-color: rgba(35, 165, 90, 0.1); border-color: rgba(35, 165, 90, 0.3);">
-                    <strong>⚡ Java OOP Architecture:</strong><br>
-                    Backend messaging server developed in Java with encapsulation, clean domain models (<code>Message</code>, <code>Channel</code>, <code>User</code>, <code>ModerationVerdict</code>), and a resilient <code>IModerationService</code> with zero external JAR dependencies.
+                <div class="policy-callout" style="background-color: rgba(35, 165, 90, 0.08); border-color: rgba(35, 165, 90, 0.25);">
+                    <strong>⚡ Java Object-Oriented Architecture:</strong><br>
+                    Backend messaging engine in Java featuring strict encapsulation, resilient domain models (<code>Message</code>, <code>Channel</code>, <code>User</code>, <code>ModerationVerdict</code>), dynamic threshold routing, and seamless failover.
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- 7. Profile Customization Modal (No login required) -->
+    <!-- 7. Profile Customization Modal -->
     <div class="modal-overlay" id="profileModal">
         <div class="modal-card" style="max-width: 420px;">
             <div class="modal-header">
@@ -303,12 +297,6 @@
     <!-- 8. Toast Notifications Container -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <!-- Link header button to open policy modal -->
-    <script>
-        document.getElementById('openPolicyBtn2')?.addEventListener('click', () => {
-            document.getElementById('policyModal').classList.add('active');
-        });
-    </script>
     <script src="/js/chat.js"></script>
     <!-- [ChatApp] Must load after chat.js -->
     <script src="/js/chat-features.js"></script>

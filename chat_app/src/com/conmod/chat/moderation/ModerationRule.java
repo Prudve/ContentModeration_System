@@ -182,6 +182,7 @@ public interface ModerationRule {
             addPattern("(?i)\\b(crypto\\s+(giveaway|airdrop)|dm\\s+me\\s+to\\s+earn)\\b", "Financial scam pattern", ModerationDecision.REJECTED);
             addPattern("(?i)\\b(super\\s*)?sweepstakes\\b", "Sweepstakes fraud pattern", ModerationDecision.REJECTED);
             addPattern("(?i)\\b(winner\\s+of|chance\\s+to\\s+win)\\b", "Fake prize lure pattern", ModerationDecision.REJECTED);
+            addPattern("(?i)\\b((congratulations?|congrats)[!,\\s]*you('ve|\\s+have)?\\s+won|you('ve|\\s+have)?\\s+won\\s+(an?\\s+)?(apple\\s+)?(iphone|ipad|macbook|galaxy|prize|reward|gift)|pay\\s+(\\$[\\d,.]+|\\d+([.,]\\d+)?\\s*(dollars?|usd|eur|gbp)?)\\s+(for\\s+)?(shipping|delivery|handling)|visit\\s+our\\s+sponsors?\\s+page)\\b", "Prize scam & shipping fraud pattern", ModerationDecision.REJECTED);
             addPattern("(?i)\\b(bit\\.ly|tinyurl\\.com|goo\\.gl|t\\.co|is\\.gd|buff\\.ly|tiny\\.cc)\\b", "Unverified URL shortener", ModerationDecision.FLAGGED);
         }
 

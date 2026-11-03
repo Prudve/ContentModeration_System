@@ -32,6 +32,13 @@ SCAM_PATTERNS = [
     r"\b(send|share)\s+(your\s+)?(otp|password)\b",
     r"\bguaranteed\s+(profit|returns?)\b",
     r"\b(pay|transfer)\s+(verification\s+fee|money\s+to\s+claim|to\s+receive\s+your\s+prize)\b",
+    r"\b(congratulations?|congrats)[!,\s]*you('ve|\s+have)?\s+won\b",
+    r"\byou('ve|\s+have)?\s+won\s+(an?\s+)?(apple\s+)?(iphone|ipad|macbook|galaxy|playstation|xbox|gift\s*card|prize|reward|voucher|\$[\d,.]+)\b",
+    r"\bpay\s+(\$[\d,.]+|\d+([.,]\d+)?\s*(dollars?|usd|eur|gbp))\s+(for\s+)?(shipping|delivery|handling|processing|postage)\b",
+    r"\bpay\s+(for\s+)?(shipping|delivery|handling|processing|postage)\s+to\s+(get|claim|receive)\b",
+    r"\b(click|tap)\s+(on\s+)?['\"]?(ok|yes|here|claim)['\"]?\s+to\s+(visit|claim|win|get|receive)\b",
+    r"\bvisit\s+our\s+sponsors?\s+page\b",
+    r"\bdelivered\s+within\s+\d+\s+to\s+\d+\s+days\s+by\s+(the\s+)?courier\b",
 ]
 
 # Compile patterns once at startup

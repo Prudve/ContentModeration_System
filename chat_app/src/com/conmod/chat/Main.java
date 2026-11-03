@@ -94,12 +94,11 @@ public class Main {
         System.out.println(" ConMod Multi-Tier Real-Time Content Moderation Platform");
         System.out.println(" Powered by Java Object-Oriented Architecture (Java 24)");
         System.out.println("--------------------------------------------------------------------------------");
-        System.out.println(" Active Decision Thresholds:");
-        System.out.println("   - Toxic:         Accept < 0.50 | Review [0.50, 0.99)  | Reject >= 0.990");
-        System.out.println("   - Threat:        Accept < 0.50 | Review [0.50, 0.950) | Reject >= 0.950");
-        System.out.println("   - Insult:        Accept < 0.50 | Review [0.50, 0.944) | Reject >= 0.944");
-        System.out.println("   - Identity hate: Accept < 0.50 | Review [0.50, 0.950) | Reject >= 0.950");
-        System.out.println("   - Image Policy:  V3 classifier + OCR + review fallback");
+        System.out.println(" Active Decision Thresholds (Dynamic Contexts Supported):");
+        System.out.println("   - Standard:      Accept < 0.50 | Review [0.50, 0.944-0.99) | Reject >= 0.944-0.990");
+        System.out.println("   - Academic:      Accept < 0.30 | Review [0.30, 0.800-0.85) | Reject >= 0.800-0.850");
+        System.out.println("   - Friendly:      Accept < 0.60 | Review [0.60, 0.970-0.99) | Reject >= 0.970-0.998");
+        System.out.println("   - Image Policy:  EasyOCR Text Extraction + Multi-Tier Text Classifier");
         System.out.println(" Python Model Endpoint: http://127.0.0.1:8000/api/moderate/{text,image}");
         System.out.println(" Server URL:            http://localhost:" + port);
         System.out.println("================================================================================");

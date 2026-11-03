@@ -1,6 +1,6 @@
 # ConMod: Real-Time Multi-Tier Content Moderation & Messaging Platform
 
-A high-throughput, low-latency content moderation ecosystem combining a multi-modal machine learning pipeline (DistilRoBERTa semantic classification, MobileNetV3 image classification, multi-pass OCR, visual phishing layout analysis, and text de-obfuscation) with an enterprise Java Object-Oriented Moderation Gateway, real-time web messaging platform, and staff review portal.
+A high-throughput, low-latency content moderation ecosystem combining an NLP machine learning pipeline (DistilRoBERTa semantic classification, multi-pass EasyOCR-to-text inference, and text de-obfuscation) with dynamic context profiles (Academic, Standard, Friendly), an enterprise Java Object-Oriented Moderation Gateway, real-time web messaging platform, and staff review portal.
 
 ---
 
@@ -22,9 +22,8 @@ A high-throughput, low-latency content moderation ecosystem combining a multi-mo
                      │          Chain of Responsibility (Moderation Rules)         │
                      │  1. FastPathRule: Hot-reloading regex & URL filters (<1ms)  │
                      │  2. ToxicityRule: DistilRoBERTa semantic score thresholds   │
-                     │  3. ImageClassRule: MobileNetV3 multi-class vision filters  │
-                     │  4. PhishingRule: Visual layout & brand credential scan     │
-                     │  5. MemeHarassmentRule: Combined OCR text + sentiment fusion│
+                     │  3. ImageOCRRule: High-fidelity OCR-to-Text neural pipeline │
+                     │  4. DynamicContextRule: Multi-profile threshold calibration │
                      └──────────────────────────────┬──────────────────────────────┘
                                                     │
                                                     ▼
@@ -230,25 +229,33 @@ chat_app\test.bat
 - **Text De-Obfuscation & Normalization**: Strips leetspeak substitutions, zero-width characters, repeated characters, and phonetic evasions before classification.
 - **Tier 1 Fast Path**: Sub-millisecond compiled regex rules targeting URL shorteners, financial scams, credentials harvesting, and severe threat patterns.
 - **Tier 2 Deep Semantic Classification**: Fine-tuned DistilRoBERTa multi-label classification (`toxic`, `severe_toxic`, `threat`, `insult`, `identity_hate`) paired with RoBERTa sentiment analysis.
-- **Computer Vision & Image Moderation**: MobileNetV3 image classification for meme harassment, promotional scam flyers, phishing mockups, and clean images.
-- **Multi-Pass OCR & Visual Phishing Layout Analysis**: EasyOCR text extraction combined with layout contour analysis (form fields, login dialogs, brand impersonation markers).
+- **OCR-to-Text Visual Moderation**: Pure EasyOCR text extraction passed directly through the multi-tier RoBERTa text pipeline, eliminating low-data computer vision misclassifications while accurately filtering visual memes, text overlays, and screenshot abuse.
+- **Dynamic Context Profiles**: Dynamic threshold tuning across three distinct environments (Academic, Standard, Friendly) adjustable live from UI switches or REST API.
 - **Automated Device Selection**: Intelligent acceleration fallback (`CUDA GPU` → `Apple Silicon MPS` → `Multi-core CPU`).
 - **Explanatory Indicators**: Returns influential violation tokens and explanatory rationale to help human moderators make fast, informed decisions.
 
 ---
 
-## Calibrated Decision Policy Matrix
+## Dynamic Moderation Context Profiles
 
-The moderation pipeline enforces an evidence-based multi-tier calibration policy:
+ConMod dynamically adjusts category thresholds based on the active conversation context:
 
-| Category | Accept (Clean) | Review (Pending Moderator) | Block (Auto-Drop) |
-| :--- | :---: | :---: | :---: |
-| **Toxic** | `< 0.50` | `0.50 ≤ score < 0.990` | `≥ 0.990` |
-| **Threat** | `< 0.50` | `0.50 ≤ score < 0.950` | `≥ 0.950` |
-| **Insult** | `< 0.50` | `0.50 ≤ score < 0.944` | `≥ 0.944` |
-| **Identity Hate** | `< 0.50` | `0.50 ≤ score < 0.950` | `≥ 0.950` |
-| **Phishing / Credentials** | Clean | Layout/shortener flag | Confirmed credential harvest / scam |
-| **Unscanned Image (Outage)** | — | Route to Review Queue | — |
+### 1. 🎓 Academic (Strict)
+*Zero-tolerance environment for academic, professional, and institutional discourse.*
+- **Toxic**: Accept `< 0.35` | Review `0.35 - 0.85` | Block `≥ 0.85`
+- **Threat / Insult / Identity Hate**: Accept `< 0.30` | Review `0.30 - 0.80` | Block `≥ 0.80`
+
+### 2. 🛡️ Standard (Balanced)
+*Default community baseline balancing open expression with strong protection against severe harm.*
+- **Toxic**: Accept `< 0.50` | Review `0.50 - 0.990` | Block `≥ 0.990`
+- **Threat / Identity Hate**: Accept `< 0.50` | Review `0.50 - 0.950` | Block `≥ 0.950`
+- **Insult**: Accept `< 0.50` | Review `0.50 - 0.944` | Block `≥ 0.944`
+
+### 3. ☕ Friendly (Relaxed)
+*Casual community environment permitting informal banter, gaming slang, and heated debate while firmly blocking severe harms.*
+- **Toxic**: Accept `< 0.70` | Review `0.70 - 0.998` | Block `≥ 0.998`
+- **Threat / Insult**: Accept `< 0.65` | Review `0.65 - 0.980` | Block `≥ 0.980`
+- **Identity Hate**: Accept `< 0.60` | Review `0.60 - 0.970` | Block `≥ 0.970`
 
 ---
 

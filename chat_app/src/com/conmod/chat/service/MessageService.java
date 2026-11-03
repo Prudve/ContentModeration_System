@@ -224,4 +224,8 @@ public class MessageService {
                 "\"rejectedByModerator\":" + queueService.getRejectedCount() +
                 "}";
     }
+
+    public IModerationService getModerationService() {
+        return moderationService;
+    }
 }

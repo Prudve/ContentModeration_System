@@ -14,7 +14,12 @@ import com.sun.net.httpserver.HttpServer;
 
 import java.io.*;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.URLDecoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +28,7 @@ import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.conmod.chat.moderation.CompositeModerationService;
 
 /**
  * Built-in lightweight HTTP server for the Chat Messaging Platform.
@@ -90,6 +96,8 @@ public class ChatHttpServer {
         secure(server.createContext("/api/upload", new ImageUploadHandler()), AuthFilter.Access.SIGNED_IN);
         secure(server.createContext("/api/events", new EventsHandler()), AuthFilter.Access.SIGNED_IN);
         secure(server.createContext("/api/thresholds", new ThresholdsHandler()), AuthFilter.Access.SIGNED_IN);
+        secure(server.createContext("/api/moderation/context", new ContextHandler()), AuthFilter.Access.SIGNED_IN);
+        secure(server.createContext("/api/context", new ContextHandler()), AuthFilter.Access.SIGNED_IN);
         secure(server.createContext("/api/stats", new StatsHandler()), AuthFilter.Access.STAFF);
 
         // Dedicated Moderation & JavaFX Desktop Application Handlers
@@ -470,6 +478,19 @@ public class ChatHttpServer {
         }
     }
 
+    public String getActiveContext() {
+        if (messageService != null && messageService.getModerationService() instanceof CompositeModerationService composite) {
+            return composite.getActiveContext();
+        }
+        return "standard";
+    }
+
+    public void setActiveContext(String context) {
+        if (messageService != null && messageService.getModerationService() instanceof CompositeModerationService composite) {
+            composite.setActiveContext(context);
+        }
+    }
+
     private class ThresholdsHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
@@ -478,20 +499,91 @@ public class ChatHttpServer {
                 return;
             }
 
-            // Return exact threshold table matrix from user specification
+            String ctx = getActiveContext();
+            double toxicBlock = "academic".equals(ctx) ? 0.85 : "friendly".equals(ctx) ? 0.999 : 0.990;
+            double toxicReview = "academic".equals(ctx) ? 0.35 : "friendly".equals(ctx) ? 0.985 : 0.500;
+            double threatBlock = "academic".equals(ctx) ? 0.80 : "friendly".equals(ctx) ? 0.985 : 0.950;
+            double threatReview = "academic".equals(ctx) ? 0.30 : "friendly".equals(ctx) ? 0.750 : 0.500;
+            double insultBlock = "academic".equals(ctx) ? 0.80 : "friendly".equals(ctx) ? 0.990 : 0.944;
+            double insultReview = "academic".equals(ctx) ? 0.30 : "friendly".equals(ctx) ? 0.975 : 0.500;
+            double hateBlock = "academic".equals(ctx) ? 0.80 : "friendly".equals(ctx) ? 0.975 : 0.950;
+            double hateReview = "academic".equals(ctx) ? 0.30 : "friendly".equals(ctx) ? 0.700 : 0.500;
+
             String json = "{" +
+                "\"activeContext\":\"" + ctx + "\"," +
                 "\"matrix\":[" +
-                    "{\"category\":\"Toxic\",\"accept\":\"Below 0.50\",\"review\":\"0.50 to below 0.99\",\"reject\":\"0.99 and above\",\"reviewMin\":0.50,\"rejectMin\":0.99}," +
-                    "{\"category\":\"Threat\",\"accept\":\"Below 0.50\",\"review\":\"0.50 to below 0.950\",\"reject\":\"0.950 and above\",\"reviewMin\":0.50,\"rejectMin\":0.950}," +
-                    "{\"category\":\"Insult\",\"accept\":\"Below 0.50\",\"review\":\"0.50 to below 0.944\",\"reject\":\"0.944 and above\",\"reviewMin\":0.50,\"rejectMin\":0.944}," +
-                    "{\"category\":\"Identity hate\",\"accept\":\"Below 0.50\",\"review\":\"0.50 to below 0.950\",\"reject\":\"0.950 and above\",\"reviewMin\":0.50,\"rejectMin\":0.950}" +
+                    "{\"category\":\"Toxic\",\"accept\":\"Below " + String.format(Locale.US, "%.2f", toxicReview) + "\",\"review\":\"" + String.format(Locale.US, "%.2f to below %.3f", toxicReview, toxicBlock) + "\",\"reject\":\"" + String.format(Locale.US, "%.3f and above", toxicBlock) + "\",\"reviewMin\":" + toxicReview + ",\"rejectMin\":" + toxicBlock + "}," +
+                    "{\"category\":\"Threat\",\"accept\":\"Below " + String.format(Locale.US, "%.2f", threatReview) + "\",\"review\":\"" + String.format(Locale.US, "%.2f to below %.3f", threatReview, threatBlock) + "\",\"reject\":\"" + String.format(Locale.US, "%.3f and above", threatBlock) + "\",\"reviewMin\":" + threatReview + ",\"rejectMin\":" + threatBlock + "}," +
+                    "{\"category\":\"Insult\",\"accept\":\"Below " + String.format(Locale.US, "%.2f", insultReview) + "\",\"review\":\"" + String.format(Locale.US, "%.2f to below %.3f", insultReview, insultBlock) + "\",\"reject\":\"" + String.format(Locale.US, "%.3f and above", insultBlock) + "\",\"reviewMin\":" + insultReview + ",\"rejectMin\":" + insultBlock + "}," +
+                    "{\"category\":\"Identity hate\",\"accept\":\"Below " + String.format(Locale.US, "%.2f", hateReview) + "\",\"review\":\"" + String.format(Locale.US, "%.2f to below %.3f", hateReview, hateBlock) + "\",\"reject\":\"" + String.format(Locale.US, "%.3f and above", hateBlock) + "\",\"reviewMin\":" + hateReview + ",\"rejectMin\":" + hateBlock + "}" +
                 "]," +
                 "\"imagePolicy\":{" +
                     "\"moderated\":true," +
-                    "\"description\":\"Multimodal image moderation active. EasyOCR extracts embedded text for semantic filtering, and MobileNetV3 classifies visual media.\"" +
+                    "\"description\":\"All image content is processed via EasyOCR to extract embedded text, which is dynamically evaluated through the active multi-tier neural text pipeline.\"" +
                 "}" +
             "}";
 
+            sendJsonResponse(exchange, 200, json);
+        }
+    }
+
+    private class ContextHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
+                handleCorsPreflight(exchange);
+                return;
+            }
+
+            if ("POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                String requestedContext = "standard";
+                Matcher m = Pattern.compile("\"context\"\\s*:\\s*\"([^\"]+)\"").matcher(body);
+                if (m.find()) {
+                    requestedContext = m.group(1).trim().toLowerCase();
+                }
+
+                if (!List.of("academic", "standard", "friendly").contains(requestedContext)) {
+                    sendJsonResponse(exchange, 400, "{\"error\":\"Invalid context. Valid options: academic, standard, friendly\"}");
+                    return;
+                }
+
+                setActiveContext(requestedContext);
+
+                // Asynchronously sync with Python API
+                final String finalContext = requestedContext;
+                Thread.ofVirtual().start(() -> {
+                    try {
+                        HttpClient client = HttpClient.newBuilder()
+                                .version(HttpClient.Version.HTTP_1_1)
+                                .connectTimeout(Duration.ofSeconds(2))
+                                .build();
+                        HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:8000/api/context"))
+                                .header("Content-Type", "application/json")
+                                .POST(HttpRequest.BodyPublishers.ofString("{\"context\":\"" + finalContext + "\"}"))
+                                .build();
+                        client.send(req, HttpResponse.BodyHandlers.discarding());
+                    } catch (Exception ignored) {}
+                });
+
+                // Broadcast context update to all open client sessions
+                String eventPayload = "{\"activeContext\":\"" + requestedContext + "\"}";
+                eventBroadcaster.broadcast("context_updated", eventPayload);
+
+                sendJsonResponse(exchange, 200, "{\"status\":\"success\",\"activeContext\":\"" + requestedContext + "\"}");
+                return;
+            }
+
+            // GET
+            String ctx = getActiveContext();
+            String json = "{" +
+                "\"activeContext\":\"" + ctx + "\"," +
+                "\"contexts\":{" +
+                    "\"academic\":{\"id\":\"academic\",\"name\":\"Academic (Strict)\",\"badge\":\"🎓 Academic\",\"description\":\"Zero tolerance for toxicity, insults, or harassment.\"}," +
+                    "\"standard\":{\"id\":\"standard\",\"name\":\"Standard (Balanced)\",\"badge\":\"🛡️ Standard\",\"description\":\"Calibrated baseline community moderation.\"}," +
+                    "\"friendly\":{\"id\":\"friendly\",\"name\":\"Friendly (Relaxed)\",\"badge\":\"☕ Friendly\",\"description\":\"Relaxed thresholds for casual banter and gaming.\"}" +
+                "}" +
+            "}";
             sendJsonResponse(exchange, 200, json);
         }
     }

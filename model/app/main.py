@@ -23,7 +23,12 @@ MODEL_DIR = Path(__file__).resolve().parent.parent
 if str(MODEL_DIR) not in sys.path:
     sys.path.insert(0, str(MODEL_DIR))
 
-from app.pipeline import moderate
+from app.pipeline import (
+    CONTEXT_THRESHOLDS,
+    get_active_context,
+    moderate,
+    set_active_context,
+)
 
 app = FastAPI(title="Moderation Chat Shell")
 logger = logging.getLogger(__name__)
@@ -32,7 +37,7 @@ app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 
 # API metadata
 SCHEMA_VERSION = "1.0"
-SERVICE_VERSION = "1.1.0"
+SERVICE_VERSION = "1.2.0"
 TRACE_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 # Upload limits
@@ -42,7 +47,6 @@ MAX_IMAGE_PIXELS = 20_000_000
 
 def model_versions() -> dict:
     return {
-        "image_classifier": os.getenv("IMAGE_MODEL_VERSION", "mobilenetv3-v3"),
         "ocr": "easyocr-enhanced" if os.getenv("USE_ENHANCED_OCR", "0") == "1" else "easyocr-basic",
         "text_classifier": os.getenv("TEXT_MODEL_VERSION", "unversioned"),
     }
@@ -157,7 +161,6 @@ def attach_metadata(result: dict, trace_id: str, elapsed_ms: int | None = None) 
 
     # Typed failures
     failure_stages = {
-        "image_classifier_failed": "image_classifier",
         "ocr_failed": "ocr",
         "text_model_failed": "text_model",
     }
@@ -174,20 +177,34 @@ def attach_metadata(result: dict, trace_id: str, elapsed_ms: int | None = None) 
     return enriched
 
 
-async def run_moderation(text: str, image_bytes: bytes | None, trace_id: str) -> dict:
+async def run_moderation(
+    text: str,
+    image_bytes: bytes | None,
+    trace_id: str,
+    context: str | None = None,
+) -> dict:
     started = time.perf_counter()
     loop = asyncio.get_running_loop()
-    result = await loop.run_in_executor(executor, moderate, text, image_bytes)
+    result = await loop.run_in_executor(executor, moderate, text, image_bytes, context)
     return attach_metadata(result, trace_id, int((time.perf_counter() - started) * 1000))
 
 
-async def analyze_upload(file: UploadFile, request: Request) -> dict:
+async def analyze_upload(
+    file: UploadFile,
+    request: Request,
+    context: str | None = None,
+) -> dict:
     try:
         image_bytes = await file.read(MAX_IMAGE_BYTES + 1)
     finally:
         await file.close()
     validate_image(image_bytes, file.filename, file.content_type)
-    return await run_moderation("[Image Uploaded]", image_bytes, trace_id_for(request))
+    return await run_moderation(
+        "[Image Uploaded]",
+        image_bytes,
+        trace_id_for(request),
+        context=context,
+    )
 
 
 class ConnectionManager:
@@ -228,14 +245,9 @@ async def health():
         "check": "liveness",
         "schema_version": SCHEMA_VERSION,
         "service_version": SERVICE_VERSION,
+        "active_context": get_active_context(),
         "model_versions": model_versions(),
     }
-
-
-@app.post("/upload")
-async def upload_image(request: Request, file: UploadFile = File(...)):
-    result = await analyze_upload(file, request)
-    return {"filename": file.filename, "moderation_result": result}
 
 
 @app.get("/api/v1/health")
@@ -243,20 +255,65 @@ async def health_v1():
     return await health()
 
 
+class ContextPayload(BaseModel):
+    context: str
+
+
+@app.get("/api/context")
+@app.get("/api/v1/context")
+async def get_context_route():
+    active = get_active_context()
+    return {
+        "active_context": active,
+        "contexts": CONTEXT_THRESHOLDS,
+    }
+
+
+@app.post("/api/context")
+@app.post("/api/v1/context")
+async def set_context_route(payload: ContextPayload):
+    try:
+        active = set_active_context(payload.context)
+        return {
+            "status": "success",
+            "active_context": active,
+            "context_info": CONTEXT_THRESHOLDS[active],
+        }
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_context", "message": str(e)},
+        )
+
+
+@app.post("/upload")
+async def upload_image(request: Request, file: UploadFile = File(...)):
+    ctx = request.headers.get("X-Moderation-Context") or request.query_params.get("context")
+    result = await analyze_upload(file, request, context=ctx)
+    return {"filename": file.filename, "moderation_result": result}
+
+
 class TextModerationInput(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+    context: str | None = None
 
 
 @app.post("/api/moderate/text")
 @app.post("/api/v1/moderate/text")
 async def moderate_text(request: Request, payload: TextModerationInput):
-    return await run_moderation(payload.text, None, trace_id_for(request))
+    ctx = (
+        payload.context
+        or request.headers.get("X-Moderation-Context")
+        or request.query_params.get("context")
+    )
+    return await run_moderation(payload.text, None, trace_id_for(request), context=ctx)
 
 
 @app.post("/api/moderate/image")
 @app.post("/api/v1/moderate/image")
 async def moderate_image(request: Request, file: UploadFile = File(...)):
-    return await analyze_upload(file, request)
+    ctx = request.headers.get("X-Moderation-Context") or request.query_params.get("context")
+    return await analyze_upload(file, request, context=ctx)
 
 
 @app.websocket("/ws")
@@ -265,12 +322,22 @@ async def websocket_endpoint(websocket: WebSocket):
     try:
         while True:
             data = await websocket.receive_text()
-            mod_result = await run_moderation(data, None, str(uuid.uuid4()))
+            ctx = None
+            text_to_mod = data
+            try:
+                parsed = json.loads(data)
+                if isinstance(parsed, dict) and "text" in parsed:
+                    text_to_mod = parsed["text"]
+                    ctx = parsed.get("context")
+            except Exception:
+                pass
+
+            mod_result = await run_moderation(text_to_mod, None, str(uuid.uuid4()), context=ctx)
             await websocket.send_text(json.dumps(mod_result))
 
             decision = mod_result["decision"]
             if decision == "allow":
-                await manager.broadcast(f"User: {data}")
+                await manager.broadcast(f"User: {text_to_mod}")
             elif decision == "block":
                 await manager.send_personal_message(
                     "System 🛑: Your message violated our policies and was removed.", websocket
@@ -281,7 +348,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 )
                 review_queue.append({
                     "id": str(uuid.uuid4()),
-                    "text": data,
+                    "text": text_to_mod,
                     "result": mod_result,
                 })
     except WebSocketDisconnect:

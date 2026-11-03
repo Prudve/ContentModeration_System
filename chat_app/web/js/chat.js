@@ -7,6 +7,7 @@
 const state = {
     guild: null,
     activeChannelId: 'ch-general',
+    activeContext: 'standard',
     currentUser: {
         id: 'user-' + Math.floor(Math.random() * 89999 + 10000),
         username: 'CyberPilot',
@@ -16,6 +17,46 @@ const state = {
     attachedImage: null, // { id, fileName, url, contentType, sizeBytes }
     eventSource: null,
     members: []
+};
+
+// Context Definition Matrix
+const CONTEXT_THRESHOLDS = {
+    academic: {
+        name: 'Academic (Strict)',
+        badge: '🎓 Academic',
+        tag: 'Strict',
+        description: 'Zero tolerance for toxicity, insults, or harassment. Strict review.',
+        matrix: [
+            { category: 'Toxic', accept: 'Below 0.35', review: '0.35 to below 0.85', reject: '0.85 and above' },
+            { category: 'Threat', accept: 'Below 0.30', review: '0.30 to below 0.80', reject: '0.80 and above' },
+            { category: 'Insult', accept: 'Below 0.30', review: '0.30 to below 0.80', reject: '0.80 and above' },
+            { category: 'Identity hate', accept: 'Below 0.30', review: '0.30 to below 0.80', reject: '0.80 and above' }
+        ]
+    },
+    standard: {
+        name: 'Standard (Balanced)',
+        badge: '🛡️ Standard',
+        tag: 'Balanced',
+        description: 'Calibrated community baseline balancing expression with protection against severe harms.',
+        matrix: [
+            { category: 'Toxic', accept: 'Below 0.50', review: '0.50 to below 0.99', reject: '0.99 and above' },
+            { category: 'Threat', accept: 'Below 0.50', review: '0.50 to below 0.950', reject: '0.950 and above' },
+            { category: 'Insult', accept: 'Below 0.50', review: '0.50 to below 0.944', reject: '0.944 and above' },
+            { category: 'Identity hate', accept: 'Below 0.50', review: '0.50 to below 0.950', reject: '0.950 and above' }
+        ]
+    },
+    friendly: {
+        name: 'Friendly (Relaxed)',
+        badge: '☕ Friendly',
+        tag: 'Relaxed',
+        description: 'Relaxed thresholds allowing casual banter and gaming slang while firmly blocking severe harms.',
+        matrix: [
+            { category: 'Toxic', accept: 'Casual banter & below 0.985', review: '0.985 to below 0.999', reject: '0.999 and above' },
+            { category: 'Threat', accept: 'Below 0.75', review: '0.75 to below 0.985', reject: '0.985 and above' },
+            { category: 'Insult', accept: 'Below 0.975', review: '0.975 to below 0.990', reject: '0.990 and above' },
+            { category: 'Identity hate', accept: 'Below 0.70', review: '0.70 to below 0.975', reject: '0.975 and above' }
+        ]
+    }
 };
 
 // DOM Elements
@@ -37,6 +78,7 @@ const el = {
     currentUserAvatar: document.getElementById('currentUserAvatar'),
     policyModal: document.getElementById('policyModal'),
     openPolicyBtn: document.getElementById('openPolicyBtn'),
+    openPolicyBtn2: document.getElementById('openPolicyBtn2'),
     closePolicyBtn: document.getElementById('closePolicyBtn'),
     toastContainer: document.getElementById('toastContainer'),
     profileModal: document.getElementById('profileModal'),
@@ -50,6 +92,7 @@ const el = {
 document.addEventListener('DOMContentLoaded', () => {
     loadUserFromStorage();
     fetchGuildData();
+    fetchActiveContext();
     initSSE();
     setupEventListeners();
     setupDragAndDrop();
@@ -245,13 +288,20 @@ function appendMessageCard(msg, shouldScroll = true) {
 }
 
 // Append Clyde-Style AutoMod Blocked Incident Alert (Only visible to sender)
-function appendBlockedIncidentAlert(alertText, details) {
+function appendBlockedIncidentAlert(alertText, details, confidence, tier) {
     const card = document.createElement('div');
     card.className = 'automod-block-card';
+    const confHtml = (confidence !== undefined && confidence !== null) 
+        ? `<span class="automod-pill confidence-pill">Confidence: ${Math.round(confidence * 1000) / 10}%</span>` : '';
+    const tierHtml = tier ? `<span class="automod-pill tier-pill">${escapeHtml(tier)}</span>` : '';
     card.innerHTML = `
         <div class="automod-icon">🛑</div>
         <div class="automod-content">
-            <div class="automod-block-header">ConMod AutoMod • Only you can see this</div>
+            <div class="automod-block-header">
+                <span>ConMod AutoMod • Only you can see this</span>
+                ${tierHtml}
+                ${confHtml}
+            </div>
             <div class="automod-block-desc">
                 Your message was <strong>dropped and not posted</strong> because it exceeded the community guideline threshold:
             </div>
@@ -263,13 +313,20 @@ function appendBlockedIncidentAlert(alertText, details) {
 }
 
 // Append Clyde-Style AutoMod Review Queue Incident Alert
-function appendReviewIncidentAlert(alertText, details) {
+function appendReviewIncidentAlert(alertText, details, confidence, tier) {
     const card = document.createElement('div');
     card.className = 'automod-review-card';
+    const confHtml = (confidence !== undefined && confidence !== null) 
+        ? `<span class="automod-pill confidence-pill">Confidence: ${Math.round(confidence * 1000) / 10}%</span>` : '';
+    const tierHtml = tier ? `<span class="automod-pill tier-pill">${escapeHtml(tier)}</span>` : '';
     card.innerHTML = `
         <div class="automod-icon">⏳</div>
         <div class="automod-content">
-            <div class="automod-review-header">ConMod AutoMod • Held for Moderator Review</div>
+            <div class="automod-review-header">
+                <span>ConMod AutoMod • Held for Moderator Review</span>
+                ${tierHtml}
+                ${confHtml}
+            </div>
             <div class="automod-block-desc">
                 Your message was flagged and <strong>routed to the Administrator Desktop Application review queue</strong>:
             </div>
@@ -332,12 +389,12 @@ async function sendMessage() {
             // Message BLOCKED by moderation policy!
             // Do NOT post message to the channel!
             const details = result.verdict?.violationDetails || result.alertMessage;
-            appendBlockedIncidentAlert(result.alertMessage, details);
+            appendBlockedIncidentAlert(result.alertMessage, details, result.verdict?.confidence, result.verdict?.tier);
             showToast('🛑 Message blocked by ConMod AutoMod', 'blocked');
         } else if (result.reviewPending) {
             // Message HELD FOR MODERATOR REVIEW!
             const details = result.verdict?.violationDetails || result.alertMessage;
-            appendReviewIncidentAlert(result.alertMessage, details);
+            appendReviewIncidentAlert(result.alertMessage, details, result.verdict?.confidence, result.verdict?.tier);
             showToast('⏳ Sent to Administrator Desktop Review Queue', 'flagged');
         } else {
             // Message ALLOWED cleanly
@@ -485,6 +542,17 @@ function initSSE() {
         } catch (e) {}
     });
 
+    state.eventSource.addEventListener('context_updated', (event) => {
+        try {
+            const data = JSON.parse(event.data);
+            if (data.activeContext && data.activeContext !== state.activeContext) {
+                applyContextToUI(data.activeContext, false);
+                const info = CONTEXT_THRESHOLDS[data.activeContext] || {};
+                showToast(`Moderation Mode updated to ${info.badge || data.activeContext}`, 'clean');
+            }
+        } catch (e) {}
+    });
+
     state.eventSource.onerror = () => {
         // Retry in 3 seconds if disconnected
         // [ChatApp] close first so the browser does not keep a second connection retrying
@@ -575,14 +643,30 @@ function setupEventListeners() {
 
     el.removeAttachmentBtn.addEventListener('click', cancelAttachment);
 
-    // Policy Modal
-    el.openPolicyBtn.addEventListener('click', () => {
-        el.policyModal.classList.add('active');
+    // Context Switcher Buttons (Top Header)
+    document.querySelectorAll('.context-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const targetCtx = btn.dataset.context;
+            if (targetCtx && targetCtx !== state.activeContext) {
+                setModerationContext(targetCtx);
+            }
+        });
     });
 
-    el.closePolicyBtn.addEventListener('click', () => {
-        el.policyModal.classList.remove('active');
-    });
+    // Policy Modal
+    const openPolicy = () => {
+        applyContextToUI(state.activeContext, true);
+        el.policyModal.classList.add('active');
+    };
+
+    if (el.openPolicyBtn) el.openPolicyBtn.addEventListener('click', openPolicy);
+    if (el.openPolicyBtn2) el.openPolicyBtn2.addEventListener('click', openPolicy);
+
+    if (el.closePolicyBtn) {
+        el.closePolicyBtn.addEventListener('click', () => {
+            el.policyModal.classList.remove('active');
+        });
+    }
 
     el.policyModal.addEventListener('click', (e) => {
         if (e.target === el.policyModal) {
@@ -590,28 +674,121 @@ function setupEventListeners() {
         }
     });
 
+    // Modal Context Tabs
+    document.querySelectorAll('.modal-tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const rawTab = btn.dataset.tab || btn.dataset.ctx;
+            const targetTab = rawTab === 'normal' ? 'standard' : rawTab;
+            if (targetTab) {
+                document.querySelectorAll('.modal-tab-btn').forEach(b => {
+                    const bTab = b.dataset.tab || b.dataset.ctx;
+                    b.classList.toggle('active', b === btn || bTab === targetTab || (targetTab === 'standard' && bTab === 'normal'));
+                });
+                renderThresholdTable(targetTab);
+            }
+        });
+    });
+
     // Profile Customization Modal (Change Nickname & Color)
-    document.getElementById('userProfileBox').addEventListener('click', () => {
-        el.nicknameInput.value = state.currentUser.username;
-        el.avatarColorSelect.value = state.currentUser.avatarColor;
-        el.profileModal.classList.add('active');
-    });
+    const profileBox = document.getElementById('userProfileBox');
+    if (profileBox) {
+        profileBox.addEventListener('click', () => {
+            el.nicknameInput.value = state.currentUser.username;
+            el.avatarColorSelect.value = state.currentUser.avatarColor;
+            el.profileModal.classList.add('active');
+        });
+    }
 
-    el.closeProfileBtn.addEventListener('click', () => {
-        el.profileModal.classList.remove('active');
-    });
+    if (el.closeProfileBtn) {
+        el.closeProfileBtn.addEventListener('click', () => {
+            el.profileModal.classList.remove('active');
+        });
+    }
 
-    el.saveProfileBtn.addEventListener('click', () => {
-        const newNick = el.nicknameInput.value.trim();
-        if (newNick) {
-            state.currentUser.username = newNick;
-            state.currentUser.avatarColor = el.avatarColorSelect.value;
-            localStorage.setItem('conmod_chat_user', JSON.stringify(state.currentUser));
-            renderCurrentUser();
-            renderMembers(state.members);
-            showToast('Profile updated!', 'clean');
+    if (el.saveProfileBtn) {
+        el.saveProfileBtn.addEventListener('click', () => {
+            const newNick = el.nicknameInput.value.trim();
+            if (newNick) {
+                state.currentUser.username = newNick;
+                state.currentUser.avatarColor = el.avatarColorSelect.value;
+                localStorage.setItem('conmod_chat_user', JSON.stringify(state.currentUser));
+                renderCurrentUser();
+                renderMembers(state.members);
+                showToast('Profile updated!', 'clean');
+            }
+            el.profileModal.classList.remove('active');
+        });
+    }
+}
+
+// Moderation Context Management
+async function fetchActiveContext() {
+    try {
+        const res = await fetch('/api/moderation/context');
+        if (res.ok) {
+            const data = await res.json();
+            if (data.activeContext) {
+                applyContextToUI(data.activeContext, true);
+            }
         }
-        el.profileModal.classList.remove('active');
+    } catch (e) {
+        console.warn('Could not fetch active moderation context:', e);
+        renderThresholdTable(state.activeContext);
+    }
+}
+
+async function setModerationContext(targetCtx) {
+    applyContextToUI(targetCtx, true);
+    try {
+        const res = await fetch('/api/moderation/context', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ context: targetCtx })
+        });
+        if (res.ok) {
+            const data = await res.json();
+            const info = CONTEXT_THRESHOLDS[targetCtx] || {};
+            showToast(`Moderation context switched to ${info.name || targetCtx}`, 'clean');
+        } else {
+            showToast('Failed to switch context', 'flagged');
+        }
+    } catch (e) {
+        console.error('Error changing moderation context:', e);
+        showToast('Context switch error: network failure', 'blocked');
+    }
+}
+
+function applyContextToUI(targetCtx, updateTable = true) {
+    state.activeContext = targetCtx;
+    // Update top switcher buttons
+    document.querySelectorAll('.context-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.context === targetCtx);
+    });
+    // Update modal tab buttons
+    document.querySelectorAll('.modal-tab-btn').forEach(btn => {
+        const bTab = btn.dataset.tab || btn.dataset.ctx;
+        btn.classList.toggle('active', bTab === targetCtx || (targetCtx === 'standard' && bTab === 'normal'));
+    });
+    if (updateTable) {
+        renderThresholdTable(targetCtx);
+    }
+}
+
+function renderThresholdTable(ctxKey) {
+    const tbody = document.getElementById('modalTableBody');
+    if (!tbody) return;
+    const normalizedKey = ctxKey === 'normal' ? 'standard' : ctxKey;
+    const ctx = CONTEXT_THRESHOLDS[normalizedKey] || CONTEXT_THRESHOLDS.standard;
+    tbody.innerHTML = '';
+    ctx.matrix.forEach(row => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td><strong>${escapeHtml(row.category)}</strong></td>
+            <td><span class="threshold-pill pill-green">${escapeHtml(row.accept)}</span></td>
+            <td><span class="threshold-pill pill-yellow">${escapeHtml(row.review)}</span></td>
+            <td><span class="threshold-pill pill-red">${escapeHtml(row.reject)}</span></td>
+        `;
+        tbody.appendChild(tr);
     });
 }
 

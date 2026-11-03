@@ -32,6 +32,7 @@ public class PythonPipelineClient implements IModerationService {
     private final URI imageEndpoint;
     private final Path uploadDir;
     private final HttpClient httpClient;
+    private volatile String activeContext = "standard";
 
     public PythonPipelineClient(String baseUrl, Path uploadDir) {
         String base = baseUrl.replaceAll("/+$", "");
@@ -42,6 +43,16 @@ public class PythonPipelineClient implements IModerationService {
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(2))
                 .build();
+    }
+
+    public void setActiveContext(String context) {
+        if (context != null && !context.isBlank()) {
+            this.activeContext = context.trim().toLowerCase();
+        }
+    }
+
+    public String getActiveContext() {
+        return activeContext;
     }
 
     public PythonPipelineClient() {
@@ -79,12 +90,13 @@ public class PythonPipelineClient implements IModerationService {
     }
 
     private ModerationVerdict requestText(String text) throws IOException, InterruptedException {
-        String json = "{\"text\":\"" + escapeJson(text) + "\"}";
+        String json = "{\"text\":\"" + escapeJson(text) + "\",\"context\":\"" + escapeJson(activeContext) + "\"}";
         HttpRequest request = HttpRequest.newBuilder(textEndpoint)
                 .version(HttpClient.Version.HTTP_1_1)
                 .timeout(Duration.ofMillis(800))
                 .header("Content-Type", "application/json")
                 .header("X-Trace-ID", "java-" + UUID.randomUUID())
+                .header("X-Moderation-Context", activeContext)
                 .POST(HttpRequest.BodyPublishers.ofString(json))
                 .build();
         return send(request);
@@ -131,6 +143,7 @@ public class PythonPipelineClient implements IModerationService {
                 .timeout(Duration.ofSeconds(4))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .header("X-Trace-ID", "java-" + UUID.randomUUID())
+                .header("X-Moderation-Context", activeContext)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(multipart.toByteArray()))
                 .build();
         return send(request);
@@ -186,18 +199,28 @@ public class PythonPipelineClient implements IModerationService {
             while (matcher.find()) flags.add(matcher.group(1));
         }
         String tier = stringField(json, "tier");
+        if (tier == null || tier.isBlank()) {
+            double tierNum = numberField(json, "tier");
+            if (tierNum == 1.0) tier = "Tier 1 (Fast-Path Regex)";
+            else if (tierNum == 2.0) tier = "Tier 2 (Neural Model)";
+            else if (tierNum == 3.0) tier = "Tier 3 (Image & OCR)";
+        }
+        double confidence = numberField(json, "confidence");
         String traceId = stringField(json, "trace_id");
         String imageClass = stringField(json, "image_class");
         double imageConfidence = numberField(json, "image_confidence");
         String versions = extractObject(json, "model_versions");
-        String modelVersion = stringField(versions, "image_classifier");
+        String modelVersion = stringField(versions, "ocr_engine");
+        if (modelVersion == null || modelVersion.isBlank()) {
+            modelVersion = stringField(versions, "text_model");
+        }
 
         List<String> descriptions = new ArrayList<>(reasons);
         if (descriptions.isEmpty() && !flags.isEmpty()) descriptions.addAll(flags);
         if (!failures.isBlank()) descriptions.add("Python inference reported a stage failure");
         String details = descriptions.isEmpty() ? "No moderation violations" : String.join("; ", descriptions);
         return new ModerationVerdict(status, scores, reasons, latencyMs, tier, details,
-                false, flags, traceId, imageClass, imageConfidence, modelVersion);
+                false, flags, traceId, imageClass, imageConfidence, modelVersion, confidence);
     }
 
     private static ModerationVerdict combine(ModerationVerdict image, ModerationVerdict text) {
@@ -210,10 +233,11 @@ public class PythonPipelineClient implements IModerationService {
         flags.addAll(text.getFlags());
         String details = "Image: " + image.getViolationDetails()
                 + "; Text: " + text.getViolationDetails();
+        double combinedConfidence = Math.max(image.getConfidence(), text.getConfidence());
         return new ModerationVerdict(status, text.getScores(), reasons,
-                image.getLatencyMs() + text.getLatencyMs(), "fusion", details, false,
+                image.getLatencyMs() + text.getLatencyMs(), "Tier 3 (Image & OCR)", details, false,
                 flags, image.getTraceId(), image.getImageClass(),
-                image.getImageConfidence(), image.getImageModelVersion());
+                image.getImageConfidence(), image.getImageModelVersion(), combinedConfidence);
     }
 
     // Locate one JSON value while preserving quoted strings and nested objects.

@@ -1093,6 +1093,8 @@ public final class ChatMessages {
                     .put("isAccept", v.isAccept())
                     .put("isReview", v.isReview())
                     .put("isBlocked", v.isBlocked())
+                    .put("tier", v.getEvaluatedTier())
+                    .put("confidence", v.getConfidence())
                     .put("violationDetails", v.isAccept() ? "" : "This message " + reason.replaceFirst("^it ", "") + ".");
         }
 

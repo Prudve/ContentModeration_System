@@ -57,4 +57,23 @@ public class CompositeModerationService implements IModerationService {
     public boolean isPythonAvailable() {
         return pythonAvailable;
     }
+
+    public void setActiveContext(String context) {
+        if (pythonClient != null) {
+            pythonClient.setActiveContext(context);
+        }
+        if (fallbackEngine != null) {
+            fallbackEngine.setActiveContext(context);
+        }
+    }
+
+    public String getActiveContext() {
+        if (pythonClient != null) {
+            return pythonClient.getActiveContext();
+        }
+        if (fallbackEngine != null) {
+            return fallbackEngine.getActiveContext();
+        }
+        return "standard";
+    }
 }
