@@ -9,6 +9,29 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        .cm-evidence { margin: 14px 0; border: 1px solid var(--border, #354052); border-radius: 12px; padding: 12px 14px; background: rgba(110, 135, 170, .06); }
+        .cm-evidence summary { cursor: pointer; font-weight: 700; padding: 2px 0 8px; }
+        .cm-evidence-body { display: grid; gap: 14px; padding-top: 6px; }
+        .cm-evidence-head { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+        .cm-evidence-chip { background: rgba(115,135,175,.14); border-radius:8px; padding:7px 10px; font-size: .84rem; }
+        .cm-evidence-section { display:grid; gap:7px; }
+        .cm-evidence-heading { font-weight:700; font-size:.89rem; }
+        .cm-evidence-hint { font-size:.78rem; opacity:.72; }
+        .cm-evidence-score { display:grid; grid-template-columns: minmax(125px, .9fr) minmax(70px, 2fr) 58px; align-items:center; gap:9px; font-size:.86rem; }
+        .cm-evidence-track { height:8px; border-radius:100px; background: rgba(128,139,160,.25); overflow:hidden; }
+        .cm-evidence-fill { height:100%; background: #698ee7; border-radius:100px; }
+        .cm-evidence-score.predicted .cm-evidence-fill { background: #30ab88; }
+        .cm-evidence-score.predicted .cm-evidence-name { font-weight:700; }
+        .cm-evidence-flags { display:flex; flex-wrap:wrap; gap:6px; }
+        .cm-evidence-flag { display:inline-flex; gap:5px; flex-wrap:wrap; align-items:center; padding:5px 8px; border-radius:8px; font-size:.79rem; background:rgba(255,173,77,.12); border:1px solid rgba(255,173,77,.3); }
+        .cm-evidence-flag[data-action="block"] { background:rgba(245,95,95,.13); border-color:rgba(245,95,95,.3); }
+        .cm-evidence-ocr { margin:0; font-size:.82rem; white-space:pre-wrap; word-break:break-word; opacity:.88; }
+        @media(max-width:600px){ .cm-evidence-score {grid-template-columns:85px minmax(55px,1fr) 50px; gap:5px;} }
+        .cm-evidence-check { display:flex; align-items:baseline; justify-content:space-between;
+        gap:16px; padding:8px 0; border-bottom:1px solid rgba(127,127,127,.18); }
+    .cm-evidence-check strong { font-size:12px; text-align:right; }
+</style>
 </head>
 <!--
   Staff portal landing page (Moderator / Admin only - the server redirects everyone else to /login.html).
@@ -33,6 +56,7 @@
     <section class="staff-panel">
         <nav class="cm-tabs" role="tablist" aria-label="Staff sections">
             <button class="cm-tab active" data-tab="held">Held messages <span class="cm-badge" id="cHeld" hidden></span></button>
+            <button class="cm-tab" data-tab="blocked">Blocked messages <span class="cm-badge" id="cBlocked" hidden></span></button>
             <button class="cm-tab" data-tab="reports">Reports &amp; flags <span class="cm-badge" id="cReports" hidden></span></button>
             <button class="cm-tab" data-tab="appeals">Appeals <span class="cm-badge" id="cAppeals" hidden></span></button>
             <button class="cm-tab" data-tab="restrict">Mute / probation</button>
@@ -115,6 +139,7 @@
         const body = $('staffBody');
         try {
             if (tab === 'held') await renderHeld(body);
+            else if (tab === 'blocked') await renderBlocked(body);
             else if (tab === 'reports') await renderReports(body);
             else if (tab === 'appeals') await renderAppeals(body);
             else if (tab === 'restrict') renderRestrict(body);
@@ -127,15 +152,120 @@
 
     async function refreshCounts() {
         try {
-            const [q, r, a] = await Promise.all([
+            const [q, b, r, a] = await Promise.all([
                 call('/api/moderation/queue?status=PENDING'),
+                call('/api/staff/blocked?limit=1'),
                 call('/api/staff/reports?status=ACTIVE'),
                 call('/api/staff/appeals?status=OPEN')
             ]);
             badge('cHeld', q.count);
+            badge('cBlocked', b.count);
             badge('cReports', r.count);
             badge('cAppeals', a.count);
         } catch (e) { /* ignore */ }
+    }
+
+    // Show evidence returned by Python, retained by the Java domain verdict and rule gateway.
+    function evidenceName(raw) {
+        const labels = {
+            phishing_ui: 'Phishing UI', promo_flyer: 'Promo flyer',
+            other_clean: 'Other / clean', meme: 'Meme',
+            toxic: 'Toxicity', threat: 'Threat', insult: 'Insult',
+            identity_hate: 'Identity hate', crypto_giveaway: 'Crypto giveaway language',
+            colored_banner_detected: 'Colored banner detected',
+            form_layout_detected: 'Form-like layout detected',
+            opencv_layout: 'OpenCV visual checks', text_rules: 'Text rules',
+            image_model: 'V3 image classifier',
+            suspected_scam_flyer: 'Suspected scam flyer',
+            suspected_scam_text: 'Suspected scam text',
+            meme_with_harmful_text: 'Harmful meme text'
+        };
+        return labels[raw] || String(raw || 'Unknown').replace(/_/g, ' ');
+    }
+
+    function evidencePercent(value) {
+        const n = Number(value);
+        return value !== null && value !== undefined && Number.isFinite(n) && n >= 0 && n <= 1
+            ? (n * 100).toFixed(1) + '%' : 'N/A';
+    }
+
+    function evidenceBars(scores, predicted) {
+        return Object.entries(scores || {})
+            .filter(([, val]) => Number.isFinite(Number(val)) && Number(val) >= 0 && Number(val) <= 1)
+            .sort((a, b) => Number(b[1]) - Number(a[1]))
+            .map(([name, val]) => `<div class="cm-evidence-score ${name === predicted ? 'predicted' : ''}">
+                <span class="cm-evidence-name">${esc(evidenceName(name))}</span>
+                <div class="cm-evidence-track"><div class="cm-evidence-fill" style="width:${(Number(val) * 100).toFixed(2)}%"></div></div>
+                <span>${evidencePercent(val)}</span>
+            </div>`).join('');
+    }
+
+    function renderDecisionEvidence(v, isImage) {
+        if (!v) return '';
+        const visual = v.imageScores && Object.keys(v.imageScores).length > 0;
+        const textScores = v.scores && Object.keys(v.scores).length > 0;
+        const signals = Array.isArray(v.detectedFlags) ? v.detectedFlags : [];
+        const flagLabels = Array.isArray(v.flags) ? v.flags : [];
+        const head = [
+            `<span class="cm-evidence-chip">Final decision: <strong>${esc(v.displayName || v.status)}</strong></span>`,
+            v.context ? `<span class="cm-evidence-chip">Mode: <strong>${esc(v.context)}</strong></span>` : '',
+            v.fallback ? `<span class="cm-evidence-chip">Local fallback used</span>` : ''
+        ].join('');
+        let out = `<details class="cm-evidence" open><summary>Moderation analysis</summary><div class="cm-evidence-body"><div class="cm-evidence-head">${head}</div>`;
+        if (isImage) {
+            out += `<section class="cm-evidence-section"><div class="cm-evidence-heading">Visual classifier</div>`;
+            if (visual) {
+                out += `<div>Predicted: <strong>${esc(evidenceName(v.imageClass))}</strong> · ${evidencePercent(v.imageConfidence)}</div>`;
+                out += evidenceBars(v.imageScores, v.imageClass);
+                out += `<div class="cm-evidence-hint">These are probabilities across the four image categories, not moderation risk scores.</div>`;
+            } else {
+                out += `<div class="cm-evidence-hint">Visual classifier scores unavailable. Confirm the V3 checkpoint loaded in the Python service.</div>`;
+            }
+            out += `</section>`;
+            out += `<section class="cm-evidence-section"><div class="cm-evidence-heading">Visual checks</div>`;
+            const layout = v.layoutEvidence;
+            if (!layout) {
+                out += `<div class="cm-evidence-hint">OpenCV checks were not evaluated or unavailable.</div>`;
+            } else {
+                const check = (label, value, count, suffix) => {
+                    const result = value === true ? 'Detected' : value === false ? 'Not detected' : 'Not evaluated';
+                    const extra = Number.isInteger(count) ? ` · ${count} ${suffix}` : '';
+                    return `<div class="cm-evidence-check"><span>${esc(label)}</span><strong>${result}${extra}</strong></div>`;
+                };
+                out += check('Form-like layout', layout.hasFormLayout, layout.possibleInputFields, 'possible fields');
+                out += check('Prominent colored banner', layout.hasColoredBanner, layout.coloredBannerCandidates, 'candidates');
+                out += `<div class="cm-evidence-hint">Visual patterns are supporting evidence, not proof of a scam.</div>`;
+            }
+            out += '</section>';
+            out += `<section class="cm-evidence-section"><div class="cm-evidence-heading">OCR</div>`;
+            out += `<div>Text recognition confidence: <strong>${evidencePercent(v.ocrConfidence)}</strong></div>`;
+            out += v.ocrText ? `<p class="cm-evidence-ocr">Extracted text: ${esc(String(v.ocrText).slice(0, 300))}${String(v.ocrText).length > 300 ? '…' : ''}</p>`
+                : `<div class="cm-evidence-hint">No OCR text available.</div>`;
+            out += `</section>`;
+        }
+        out += `<section class="cm-evidence-section"><div class="cm-evidence-heading">Text safety classifier</div>`;
+        out += textScores ? evidenceBars(v.scores) : `<div class="cm-evidence-hint">No text classification scores for this evaluation (possibly an early rule decision).</div>`;
+        out += `</section>`;
+        out += `<section class="cm-evidence-section"><div class="cm-evidence-heading">Detected signals</div><div class="cm-evidence-flags">`;
+        if (signals.length) {
+            out += signals.map(f => {
+                const source = esc(evidenceName(f.source || 'rule'));
+                const name = esc(evidenceName(f.category));
+                const score = f.score === null || f.score === undefined ? '' : ` · ${evidencePercent(f.score)}`;
+                const action = esc(f.action || 'review');
+                const phrases = Array.isArray(f.matchedPhrases) && f.matchedPhrases.length
+                    ? ` · matched: ${esc(f.matchedPhrases.join(', ').slice(0, 100))}` : '';
+                return `<span class="cm-evidence-flag" data-action="${action}"><strong>${name}</strong> · ${source}${score} · ${action}${phrases}</span>`;
+            }).join('');
+        } else if (flagLabels.length) {
+            out += flagLabels.map(f => `<span class="cm-evidence-flag">${esc(evidenceName(f))}</span>`).join('');
+        } else {
+            out += '<span class="cm-evidence-hint">No specific detection flags were recorded.</span>';
+        }
+        out += `</div></section>`;
+        out += `<div class="cm-evidence-hint">Stage: ${esc(v.tier || 'unknown')} · Trace: ${esc(v.traceId || 'unavailable')}. Image scores describe class predictions; rules determine moderation actions.</div>`;
+        out += `</div></details>`;
+        return out;
     }
 
     function noteBox(id) {
@@ -156,6 +286,15 @@
         }));
     }
 
+    function renderReviewImage(attachmentUrl, alt) {
+        if (typeof attachmentUrl !== 'string' ||
+            !/^\/uploads\/img_[a-f0-9]{8,12}\.(png|jpe?g)$/i.test(attachmentUrl)) return '';
+        return '<a href="' + esc(attachmentUrl) + '" target="_blank" rel="noopener noreferrer">' +
+            '<img src="' + esc(attachmentUrl) + '" alt="' + esc(alt) + '" ' +
+            'loading="lazy" style="display:block;max-width:100%;max-height:320px;' +
+            'object-fit:contain;margin:10px 0;border-radius:8px"></a>';
+    }
+
     // ----------------------------------------------------------- held queue
     async function renderHeld(body) {
         const data = await call('/api/moderation/queue?status=PENDING');
@@ -164,18 +303,13 @@
             const m = it.message || {};
             const v = it.verdict;
             const attachmentUrl = m.attachment && m.attachment.url;
-            const imagePreview = typeof attachmentUrl === 'string' &&
-                /^\/uploads\/img_[a-f0-9]{8,12}\.(png|jpe?g)$/i.test(attachmentUrl)
-                ? '<a href="' + esc(attachmentUrl) + '" target="_blank" rel="noopener noreferrer">' +
-                  '<img src="' + esc(attachmentUrl) + '" alt="Image awaiting moderation" ' +
-                  'loading="lazy" style="display:block;max-width:100%;max-height:320px;' +
-                  'object-fit:contain;margin:10px 0;border-radius:8px"></a>'
-                : '';
+            const imagePreview = renderReviewImage(attachmentUrl, 'Image awaiting moderation');
             return `<div class="cm-item PENDING_REVIEW">
                 <div class="cm-item-top"><span class="cm-pill source">automatic</span>
                     <span>@${esc(m.author && m.author.username)}</span><span>· #${esc(it.channelName)}</span><span>· ${esc(it.formattedSubmittedAt)}</span></div>
                 <div class="cm-item-text">${esc(m.content || '[image]')}</div>
                 ${imagePreview}
+                ${renderDecisionEvidence(v, Boolean(attachmentUrl))}
                 <div class="cm-item-reason">${v ? esc(v.violationDetails) + ' · tier: ' + esc(v.tier) : 'Automatic check failed - no verdict (held by the fail-safe).'}</div>
                 <div class="cm-item-actions">
                     ${noteBox('n-' + it.id)}
@@ -187,6 +321,34 @@
             await call('/api/moderation/review', { reviewId: id, action: act, note: ($('n-' + id) || {}).value || '' });
             toast(act === 'APPROVE' ? 'Approved and delivered.' : 'Rejected. The sender was notified.', act === 'APPROVE' ? 'clean' : 'blocked');
         });
+    }
+
+    // ----------------------------------------------------------- blocked queue
+    async function renderBlocked(body) {
+        const data = await call('/api/staff/blocked?limit=100');
+        const items = data.items || [];
+        body.innerHTML = items.length ? items.map(m => {
+            const v = m.verdict;
+            const reason = m.reason || 'Blocked by moderation policy';
+            const detailedReason = v && v.violationDetails;
+            const isImage = Boolean(m.attachmentUrl);
+            const decidedBy = m.lastDecisionBy || 'AutoMod';
+            return `<div class="cm-item BLOCKED">
+                <div class="cm-item-top">
+                    <span class="cm-pill BLOCKED">BLOCKED</span>
+                    <span>@${esc(m.authorName)}</span>
+                    <span>· #${esc(m.channelName)}</span>
+                    <span>· ${esc(when(m.createdAt))}</span>
+                    <span>· ${esc(decidedBy)}</span>
+                </div>
+                <div class="cm-item-text">${esc(m.content || '[image]')}</div>
+                ${renderReviewImage(m.attachmentUrl, 'Blocked image')}
+                <div class="cm-item-reason"><strong>Reason for block:</strong> ${esc(reason)}</div>
+                ${detailedReason ? `<div class="cm-item-reason"><strong>Triggered rule / detail:</strong> ${esc(detailedReason)}</div>` : ''}
+                ${renderDecisionEvidence(v, isImage)}
+                <div class="cm-evidence-hint">Read-only record. Automatically blocked messages were not delivered to the channel.</div>
+            </div>`;
+        }).join('') : '<div class="cm-empty">No blocked messages recorded in this server session.</div>';
     }
 
     // -------------------------------------------------------------- reports

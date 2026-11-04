@@ -26,6 +26,7 @@ if str(MODEL_DIR) not in sys.path:
 from app.pipeline import (
     CONTEXT_THRESHOLDS,
     get_active_context,
+    image_model_version,
     moderate,
     set_active_context,
 )
@@ -47,6 +48,7 @@ MAX_IMAGE_PIXELS = 20_000_000
 
 def model_versions() -> dict:
     return {
+        "image_classifier": image_model_version(),
         "ocr": "easyocr-enhanced" if os.getenv("USE_ENHANCED_OCR", "0") == "1" else "easyocr-basic",
         "text_classifier": os.getenv("TEXT_MODEL_VERSION", "unversioned"),
     }

@@ -17,10 +17,9 @@ except Exception:
     _image_model, _image_classes = None, None
 
 try:
-    from app.phishing_layout import detect_phishing_layout, detect_colored_banners
+    from app.phishing_layout import analyze_phishing_layout
 except Exception:
-    detect_phishing_layout = None
-    detect_colored_banners = None
+    analyze_phishing_layout = None
 
 
 # ==============================================================================
@@ -133,15 +132,30 @@ CASUAL_BANTER_WORDS = (
 # OCR mode
 USE_ENHANCED_OCR = os.getenv("USE_ENHANCED_OCR", "0") == "1"
 
+# Review confident promotional classifications, even if the text is benign.
+# A promotional image is not necessarily fraudulent, so do not auto-block it.
+PROMO_FLYER_REVIEW_THRESHOLD = 0.50
+
+
+def image_model_version():
+    return os.getenv("IMAGE_MODEL_VERSION", "mobilenetv3-v3") if _image_model is not None else None
+
+
+def contains_crypto_giveaway(text):
+    """Require both a cryptocurrency reference and giveaway language."""
+    return (bool(re.search(r"\b(?:crypto|cryptocurrency|bitcoin|btc|ethereum|eth)\b", text, re.I))
+            and bool(re.search(r"\b(?:giveaway|giveaways|prize|win|winning)\b", text, re.I)))
+
 
 def moderate(text: str = "", image_bytes: bytes | None = None, context: str | None = None) -> dict:
     """
     Multi-tier content moderation pipeline.
     
     Image Processing Policy:
-      - All image moderation operates strictly via OCR text extraction.
-      - The extracted OCR text is processed through the multi-tier text neural classifier.
-      - If no text is detected in the image, it is approved cleanly as non-violating.
+      - Classify images with V3 and inspect visual layout cues with OpenCV.
+      - Review confident promotional flyers and phishing-like images.
+      - Evaluate OCR text with neural toxicity and scam rules when available.
+      - Informational banner/form observations do not cause review by themselves.
     
     Context-Driven Thresholds:
       - 'academic': Strict thresholds for professional and academic spaces.
@@ -155,6 +169,8 @@ def moderate(text: str = "", image_bytes: bytes | None = None, context: str | No
     image_class = None
     image_confidence = None
     layout_evidence = None
+    observation_flags = []  # Informational CV findings; never trigger review alone.
+    has_image = image_bytes is not None
 
     # Resolve active moderation context
     ctx_key = (context or "").strip().lower()
@@ -172,6 +188,9 @@ def moderate(text: str = "", image_bytes: bytes | None = None, context: str | No
         normalized_text="",
         flags=None,
     ):
+        # Preserve informative visual observations without allowing them to change the decision.
+        flags = observation_flags + (list(flags) if flags is not None else [])
+
         # Extract up to 3 most influential text tokens/triggers to aid human moderation
         tokens = []
         if flags:
@@ -279,12 +298,28 @@ def moderate(text: str = "", image_bytes: bytes | None = None, context: str | No
             except Exception:
                 pass
 
-        # Layout detection (phishing form detection)
-        if detect_phishing_layout is not None:
+        # Evaluate form-like layouts and prominent colored banners separately.
+        # Both are visual clues, not proof of fraud.
+        if analyze_phishing_layout is not None:
             try:
-                layout_evidence = detect_phishing_layout(image_bytes)
+                layout_evidence = analyze_phishing_layout(image_bytes)
+                if layout_evidence.get("has_form_layout"):
+                    observation_flags.append({
+                        "source": "opencv_layout",
+                        "category": "form_layout_detected",
+                        "score": None,
+                        "action": "info",
+                    })
+                if layout_evidence.get("has_colored_banner"):
+                    observation_flags.append({
+                        "source": "opencv_layout",
+                        "category": "colored_banner_detected",
+                        "score": None,
+                        "action": "info",
+                    })
             except Exception:
-                pass
+                # None means not evaluated. Do not report 'not detected' on failure.
+                layout_evidence = None
 
         # Check visual phishing signals
         if image_scores:
@@ -299,6 +334,17 @@ def moderate(text: str = "", image_bytes: bytes | None = None, context: str | No
                     "action": "block" if p_score >= 0.60 or has_form_layout else "review",
                 })
                 image_reasons.append("phishing_ui_detected")
+
+            # A promotional classification is a review trigger even when OCR misses text.
+            promo_score = float(image_scores.get("promo_flyer", 0.0))
+            if image_class == "promo_flyer" and promo_score >= PROMO_FLYER_REVIEW_THRESHOLD:
+                image_flags.append({
+                    "source": "image_model",
+                    "category": "promo_flyer",
+                    "score": round(promo_score, 4),
+                    "action": "review",
+                })
+                image_reasons.append("promotional_flyer_detected")
 
         # OCR text extraction
         try:
@@ -381,6 +427,17 @@ def moderate(text: str = "", image_bytes: bytes | None = None, context: str | No
                 "apple iphone"
             )
         )
+        crypto_giveaway = contains_crypto_giveaway(normalized_text)
+        if crypto_giveaway:
+            text_flags.append({
+                "source": "text_rules",
+                "category": "crypto_giveaway",
+                "score": None,  # Rule match, not a calibrated model confidence.
+                "matched_phrases": ["crypto + giveaway"],
+                "action": "review",
+            })
+            text_reasons.append("crypto_giveaway_language_detected")
+
         if matches or is_hard_scam:
             category = "suspected_scam_flyer" if (image_class in ("promo_flyer", "phishing_ui", "meme") or has_image) else "suspected_scam_text"
             text_flags.append({

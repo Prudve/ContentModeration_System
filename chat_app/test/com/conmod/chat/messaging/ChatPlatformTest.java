@@ -184,6 +184,18 @@ public class ChatPlatformTest {
             check(r.contains("\"deliveryState\":\"PENDING_REVIEW\""), r);
             check(!r.contains("secret details") && !r.contains("0.7"), "no model details for the user");
         });
+        test("blocked records retain internal verdict for staff only", () -> {
+            Fixture f = new Fixture();
+            f.stub.next = EvaluationStatus.REJECT;
+            String r = f.send(f.alice, "bad text");
+            check(!r.contains("Insult: 0.7000 secret details"), "public response must be safe");
+            check(f.module.records().forState(DeliveryState.BLOCKED).size() == 1, "staff can list blocked");
+            MessageRecord record = f.module.records().forState(DeliveryState.BLOCKED).get(0);
+            check(record.getModerationVerdict() != null, "verdict preserved");
+            check(record.toStaffJson().contains("\"verdict\""), "staff JSON has verdict");
+            check(record.toStaffJson().contains("Insult: 0.7000 secret details"), "staff gets exact rule detail");
+            check(!record.toJson().contains("Insult: 0.7000 secret details"), "sender JSON omits internal details");
+        });
         test("reject verdict is Blocked and not in the channel", () -> {
             Fixture f = new Fixture();
             f.stub.next = EvaluationStatus.REJECT;
@@ -235,6 +247,17 @@ public class ChatPlatformTest {
             check(f.guild.getChannel("ch-general").findMessage(f.id(r)) != null, "visible");
             ChatException e = expect(ChatException.class, () -> f.module.sendMessages().resolveReview(reviewId, false, "mod_sam", "no"));
             check(e.getHttpStatus() == 409, "already handled");
+        });
+        test("moderator-rejected reviews also appear in blocked listing", () -> {
+            Fixture f = new Fixture();
+            f.stub.next = EvaluationStatus.REVIEW;
+            String sent = f.send(f.alice, "borderline");
+            String reviewId = Json.str(Json.parseObject(sent), "reviewId");
+            f.module.sendMessages().resolveReview(reviewId, false, "mod_alex", "Confirmed violation");
+            List<MessageRecord> blocked = f.module.records().forState(DeliveryState.BLOCKED);
+            check(blocked.size() == 1, "rejected review appears in blocked listing");
+            check("mod_alex".equals(blocked.get(0).getLastDecisionBy()), "reviewer recorded");
+            check(blocked.get(0).getModerationVerdict() != null, "original review evidence retained");
         });
         test("reject marks Blocked and notifies sender", () -> {
             Fixture f = new Fixture();

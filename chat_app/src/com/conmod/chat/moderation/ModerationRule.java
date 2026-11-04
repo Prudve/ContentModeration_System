@@ -280,6 +280,10 @@ public interface ModerationRule {
             }
             ModerationVerdict verdict = context.getInferenceVerdict();
             long elapsed = System.currentTimeMillis() - start;
+            if (verdict != null && verdict.getFlags().contains("promo_flyer")) {
+                return RuleResult.flag(NAME, verdict.getImageConfidence(), "promo_flyer",
+                        "Promotional image sent for moderator review", elapsed);
+            }
             if (verdict != null && verdict.getReasons() != null) {
                 for (String r : verdict.getReasons()) {
                     if (r.contains("visual_class:phishing_ui")) {
