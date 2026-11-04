@@ -19,6 +19,12 @@ public class ModerationVerdict {
     private final double imageConfidence;
     private final String imageModelVersion;
     private final double confidence;
+    private final Map<String, Double> imageScores;
+    private final Double ocrConfidence;
+    private final String ocrText;
+    private final List<DetectionFlag> detectedFlags;
+    private final String context;
+    private final ImageLayoutEvidence layoutEvidence;
 
     public ModerationVerdict(EvaluationStatus status, 
                              Map<ModerationCategory, Double> scores, 
@@ -49,6 +55,35 @@ public class ModerationVerdict {
                              boolean fallback, List<String> flags, String traceId,
                              String imageClass, double imageConfidence,
                              String imageModelVersion, double confidence) {
+        this(status, scores, reasons, latencyMs, evaluatedTier, violationDetails, fallback,
+                flags, traceId, imageClass, imageConfidence, imageModelVersion, confidence,
+                Collections.emptyMap(), null, null, Collections.emptyList(), null);
+    }
+
+    public ModerationVerdict(EvaluationStatus status,
+                             Map<ModerationCategory, Double> scores,
+                             List<String> reasons, long latencyMs,
+                             String evaluatedTier, String violationDetails,
+                             boolean fallback, List<String> flags, String traceId,
+                             String imageClass, double imageConfidence,
+                             String imageModelVersion, double confidence,
+                             Map<String, Double> imageScores, Double ocrConfidence,
+                             String ocrText, List<DetectionFlag> detectedFlags, String context) {
+        this(status, scores, reasons, latencyMs, evaluatedTier, violationDetails, fallback,
+                flags, traceId, imageClass, imageConfidence, imageModelVersion, confidence,
+                imageScores, ocrConfidence, ocrText, detectedFlags, context, null);
+    }
+
+    public ModerationVerdict(EvaluationStatus status,
+                             Map<ModerationCategory, Double> scores,
+                             List<String> reasons, long latencyMs,
+                             String evaluatedTier, String violationDetails,
+                             boolean fallback, List<String> flags, String traceId,
+                             String imageClass, double imageConfidence,
+                             String imageModelVersion, double confidence,
+                             Map<String, Double> imageScores, Double ocrConfidence,
+                             String ocrText, List<DetectionFlag> detectedFlags, String context,
+                             ImageLayoutEvidence layoutEvidence) {
         this.status = status;
         this.scores = scores != null ? Collections.unmodifiableMap(new LinkedHashMap<>(scores)) : Collections.emptyMap();
         this.reasons = reasons != null ? Collections.unmodifiableList(new ArrayList<>(reasons)) : Collections.emptyList();
@@ -62,6 +97,12 @@ public class ModerationVerdict {
         this.violationDetails = violationDetails != null ? violationDetails : "";
         this.fallback = fallback;
         this.confidence = resolveConfidence(status, confidence, this.scores, imageConfidence);
+        this.imageScores = imageScores != null ? Collections.unmodifiableMap(new LinkedHashMap<>(imageScores)) : Collections.emptyMap();
+        this.ocrConfidence = ocrConfidence;
+        this.ocrText = ocrText;
+        this.detectedFlags = detectedFlags != null ? Collections.unmodifiableList(new ArrayList<>(detectedFlags)) : Collections.emptyList();
+        this.context = context;
+        this.layoutEvidence = layoutEvidence;
     }
 
     private static String resolveTier(EvaluationStatus status, String tier, List<String> reasons, List<String> flags, String imageClass) {
@@ -168,6 +209,12 @@ public class ModerationVerdict {
     public double getImageConfidence() { return imageConfidence; }
     public String getImageModelVersion() { return imageModelVersion; }
     public double getConfidence() { return confidence; }
+    public Map<String, Double> getImageScores() { return imageScores; }
+    public Double getOcrConfidence() { return ocrConfidence; }
+    public String getOcrText() { return ocrText; }
+    public List<DetectionFlag> getDetectedFlags() { return detectedFlags; }
+    public String getContext() { return context; }
+    public ImageLayoutEvidence getLayoutEvidence() { return layoutEvidence; }
 
     public String getFormattedSummary() {
         if (isAccept()) {
@@ -198,6 +245,24 @@ public class ModerationVerdict {
         sb.append("\"traceId\":").append(traceId == null ? "null" : "\"" + escape(traceId) + "\"").append(",");
         sb.append("\"imageClass\":").append(imageClass == null ? "null" : "\"" + escape(imageClass) + "\"").append(",");
         sb.append("\"imageConfidence\":").append(imageConfidence).append(",");
+        sb.append("\"imageScores\":{");
+        int visualCount = 0;
+        for (Map.Entry<String, Double> entry : imageScores.entrySet()) {
+            if (entry.getValue() == null || !Double.isFinite(entry.getValue())) continue;
+            if (visualCount++ > 0) sb.append(',');
+            sb.append('\"').append(escape(entry.getKey())).append("\":").append(entry.getValue());
+        }
+        sb.append("},");
+        sb.append("\"ocrConfidence\":").append(ocrConfidence == null || !Double.isFinite(ocrConfidence) ? "null" : ocrConfidence).append(",");
+        sb.append("\"ocrText\":").append(ocrText == null ? "null" : "\"" + escape(ocrText) + "\"").append(",");
+        sb.append("\"layoutEvidence\":").append(layoutEvidence == null ? "null" : layoutEvidence.toJson()).append(",");
+        sb.append("\"context\":").append(context == null ? "null" : "\"" + escape(context) + "\"").append(",");
+        sb.append("\"detectedFlags\":[");
+        for (int i = 0; i < detectedFlags.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(detectedFlags.get(i).toJson());
+        }
+        sb.append("],");
         sb.append("\"imageModelVersion\":").append(imageModelVersion == null ? "null" : "\"" + escape(imageModelVersion) + "\"").append(",");
         sb.append("\"flags\":[");
         for (int i = 0; i < flags.size(); i++) {

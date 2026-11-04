@@ -130,6 +130,14 @@ public final class ModerationGateway implements IModerationService {
         // 3. Aggregate rule results via Strategy Pattern
         ModerationDecision decision = scoreAggregator.aggregate(ruleResults, Map.of());
         EvaluationStatus status = decision.toEvaluationStatus();
+        // Java rules can strengthen the Python result, but must never silently
+        // downgrade a Python review/block signal to allow.
+        if (inferenceVerdict != null) {
+            if (inferenceVerdict.isBlocked()) status = EvaluationStatus.REJECT;
+            else if (inferenceVerdict.isReview() && status == EvaluationStatus.ACCEPT) {
+                status = EvaluationStatus.REVIEW;
+            }
+        }
 
         long latencyMs = System.currentTimeMillis() - startTime;
 
@@ -151,7 +159,19 @@ public final class ModerationGateway implements IModerationService {
                 latencyMs,
                 "rule_chain",
                 "Evaluated by ConMod Gateway Rule Chain (" + scoreAggregator.getStrategy().getName() + ")",
-                status != EvaluationStatus.ACCEPT
+                inferenceVerdict != null && inferenceVerdict.isFallback(),
+                inferenceVerdict != null ? inferenceVerdict.getFlags() : Collections.emptyList(),
+                inferenceVerdict != null ? inferenceVerdict.getTraceId() : null,
+                inferenceVerdict != null ? inferenceVerdict.getImageClass() : null,
+                inferenceVerdict != null ? inferenceVerdict.getImageConfidence() : 0.0,
+                inferenceVerdict != null ? inferenceVerdict.getImageModelVersion() : null,
+                inferenceVerdict != null ? inferenceVerdict.getConfidence() : 0.0,
+                inferenceVerdict != null ? inferenceVerdict.getImageScores() : Collections.emptyMap(),
+                inferenceVerdict != null ? inferenceVerdict.getOcrConfidence() : null,
+                inferenceVerdict != null ? inferenceVerdict.getOcrText() : null,
+                inferenceVerdict != null ? inferenceVerdict.getDetectedFlags() : Collections.emptyList(),
+                inferenceVerdict != null ? inferenceVerdict.getContext() : null,
+                inferenceVerdict != null ? inferenceVerdict.getLayoutEvidence() : null
         );
 
         // 5. Notify Observers (Audit & Retraining Feedback)

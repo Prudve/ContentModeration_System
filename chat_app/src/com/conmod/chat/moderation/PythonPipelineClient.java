@@ -3,6 +3,8 @@ package com.conmod.chat.moderation;
 import com.conmod.chat.model.ContentAttachment;
 import com.conmod.chat.model.EvaluationStatus;
 import com.conmod.chat.model.ModerationCategory;
+import com.conmod.chat.model.DetectionFlag;
+import com.conmod.chat.model.ImageLayoutEvidence;
 import com.conmod.chat.model.ModerationVerdict;
 
 import java.io.ByteArrayOutputStream;
@@ -140,7 +142,7 @@ public class PythonPipelineClient implements IModerationService {
 
         HttpRequest request = HttpRequest.newBuilder(imageEndpoint)
                 .version(HttpClient.Version.HTTP_1_1)
-                .timeout(Duration.ofSeconds(4))
+                .timeout(Duration.ofSeconds(45))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .header("X-Trace-ID", "java-" + UUID.randomUUID())
                 .header("X-Moderation-Context", activeContext)
@@ -188,15 +190,30 @@ public class PythonPipelineClient implements IModerationService {
 
         Map<ModerationCategory, Double> scores = new LinkedHashMap<>();
         String scoreJson = extractObject(json, "scores");
+        Map<String, Double> textScores = numericFields(scoreJson);
         for (ModerationCategory category : ModerationCategory.values()) {
-            scores.put(category, numberField(scoreJson, category.getKey()));
+            if (textScores.containsKey(category.getKey())) {
+                scores.put(category, textScores.get(category.getKey()));
+            }
         }
         List<String> reasons = arrayStrings(extractArray(json, "reasons"));
         List<String> flags = new ArrayList<>();
+        List<DetectionFlag> detectedFlags = new ArrayList<>();
         String flagsJson = extractArray(json, "flags");
         if (flagsJson != null) {
-            Matcher matcher = Pattern.compile("\"category\"\\s*:\\s*\"([^\"]+)\"").matcher(flagsJson);
-            while (matcher.find()) flags.add(matcher.group(1));
+            // Each flag object contains flat fields and optionally a matched_phrases array.
+            Matcher matcher = Pattern.compile("\\{([^{}]*)\\}").matcher(flagsJson);
+            while (matcher.find()) {
+                String flagJson = matcher.group(1);
+                String category = stringField(flagJson, "category");
+                if (category == null) continue;
+                flags.add(category);
+                detectedFlags.add(new DetectionFlag(
+                        stringField(flagJson, "source"), category,
+                        stringField(flagJson, "action"),
+                        optionalNumberField(flagJson, "score"),
+                        arrayStrings(extractArray(flagJson, "matched_phrases"))));
+            }
         }
         String tier = stringField(json, "tier");
         if (tier == null || tier.isBlank()) {
@@ -210,17 +227,25 @@ public class PythonPipelineClient implements IModerationService {
         String imageClass = stringField(json, "image_class");
         double imageConfidence = numberField(json, "image_confidence");
         String versions = extractObject(json, "model_versions");
-        String modelVersion = stringField(versions, "ocr_engine");
-        if (modelVersion == null || modelVersion.isBlank()) {
-            modelVersion = stringField(versions, "text_model");
-        }
+        String modelVersion = stringField(versions, "image_classifier");
+        Map<String, Double> imageScores = numericFields(extractObject(json, "image_scores"));
+        Double ocrConfidence = optionalNumberField(json, "ocr_confidence");
+        String ocrText = stringField(json, "ocr_text");
+        String context = stringField(json, "context");
+        String layoutJson = extractObject(json, "layout_evidence");
+        ImageLayoutEvidence layoutEvidence = layoutJson == null ? null : new ImageLayoutEvidence(
+                optionalIntegerField(layoutJson, "possible_input_fields"),
+                optionalBooleanField(layoutJson, "has_form_layout"),
+                optionalIntegerField(layoutJson, "colored_banner_candidates"),
+                optionalBooleanField(layoutJson, "has_colored_banner"));
 
         List<String> descriptions = new ArrayList<>(reasons);
         if (descriptions.isEmpty() && !flags.isEmpty()) descriptions.addAll(flags);
         if (!failures.isBlank()) descriptions.add("Python inference reported a stage failure");
         String details = descriptions.isEmpty() ? "No moderation violations" : String.join("; ", descriptions);
         return new ModerationVerdict(status, scores, reasons, latencyMs, tier, details,
-                false, flags, traceId, imageClass, imageConfidence, modelVersion, confidence);
+                false, flags, traceId, imageClass, imageConfidence, modelVersion, confidence,
+                imageScores, ocrConfidence, ocrText, detectedFlags, context, layoutEvidence);
     }
 
     private static ModerationVerdict combine(ModerationVerdict image, ModerationVerdict text) {
@@ -231,13 +256,18 @@ public class PythonPipelineClient implements IModerationService {
         reasons.addAll(text.getReasons());
         List<String> flags = new ArrayList<>(image.getFlags());
         flags.addAll(text.getFlags());
+        List<DetectionFlag> detectedFlags = new ArrayList<>(image.getDetectedFlags());
+        detectedFlags.addAll(text.getDetectedFlags());
         String details = "Image: " + image.getViolationDetails()
                 + "; Text: " + text.getViolationDetails();
         double combinedConfidence = Math.max(image.getConfidence(), text.getConfidence());
         return new ModerationVerdict(status, text.getScores(), reasons,
                 image.getLatencyMs() + text.getLatencyMs(), "Tier 3 (Image & OCR)", details, false,
                 flags, image.getTraceId(), image.getImageClass(),
-                image.getImageConfidence(), image.getImageModelVersion(), combinedConfidence);
+                image.getImageConfidence(), image.getImageModelVersion(), combinedConfidence,
+                image.getImageScores(), image.getOcrConfidence(), image.getOcrText(),
+                detectedFlags, image.getContext() != null ? image.getContext() : text.getContext(),
+                image.getLayoutEvidence());
     }
 
     // Locate one JSON value while preserving quoted strings and nested objects.
@@ -286,6 +316,35 @@ public class PythonPipelineClient implements IModerationService {
                 + "\"\\s*:\\s*(-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)")
                 .matcher(json);
         return match.find() ? Double.parseDouble(match.group(1)) : 0.0;
+    }
+
+    private static Double optionalNumberField(String json, String key) {
+        if (json == null) return null;
+        Matcher match = Pattern.compile("\"" + Pattern.quote(key)
+                + "\"\\s*:\\s*(-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)")
+                .matcher(json);
+        return match.find() ? Double.parseDouble(match.group(1)) : null;
+    }
+
+    private static Integer optionalIntegerField(String json, String key) {
+        Double val = optionalNumberField(json, key);
+        return val == null || val < 0 || val > Integer.MAX_VALUE ? null : val.intValue();
+    }
+
+    private static Boolean optionalBooleanField(String json, String key) {
+        if (json == null) return null;
+        Matcher match = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*(true|false)")
+                .matcher(json);
+        return match.find() ? Boolean.parseBoolean(match.group(1)) : null;
+    }
+
+    private static Map<String, Double> numericFields(String json) {
+        Map<String, Double> result = new LinkedHashMap<>();
+        if (json == null) return result;
+        Matcher match = Pattern.compile("\"([A-Za-z_][A-Za-z_0-9]*)\"\\s*:\\s*(-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)")
+                .matcher(json);
+        while (match.find()) result.put(match.group(1), Double.parseDouble(match.group(2)));
+        return result;
     }
 
     private static List<String> arrayStrings(String json) {

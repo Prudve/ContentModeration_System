@@ -331,6 +331,8 @@ public final class ChatMessages {
         private final String content;
         private final ContentAttachment attachment;
         private final long createdAt;
+        // Staff-only details: never included in toJson() sent to ordinary users.
+        private ModerationVerdict moderationVerdict;
 
         private DeliveryState state;
         private String userReason;
@@ -376,6 +378,8 @@ public final class ChatMessages {
         public synchronized Message getVisibleSnapshot() { return visibleSnapshot; }
         public synchronized String getAppealId() { return appealId; }
         public synchronized long getUpdatedAt() { return updatedAt; }
+        public synchronized void setModerationVerdict(ModerationVerdict verdict) { this.moderationVerdict = verdict; }
+        public synchronized ModerationVerdict getModerationVerdict() { return moderationVerdict; }
 
         public synchronized List<StateChange> getHistory() {
             return Collections.unmodifiableList(new ArrayList<>(history));
@@ -451,6 +455,9 @@ public final class ChatMessages {
                     .put("authorName", author.getUsername())
                     .put("content", content)
                     .put("attachmentUrl", attachment == null ? null : attachment.getUrl())
+                    .put("createdAt", Instant.ofEpochMilli(createdAt).toString())
+                    .put("updatedAt", Instant.ofEpochMilli(updatedAt).toString())
+                    .put("verdict", moderationVerdict == null ? null : Json.raw(moderationVerdict.toJson()))
                     .put("state", state.name())
                     .put("reason", userReason)
                     .put("reviewId", reviewId)
@@ -507,6 +514,16 @@ public final class ChatMessages {
                 if (m.getAuthorId().equals(authorId) && (filter == null || m.getState() == filter)) {
                     out.add(m);
                 }
+            }
+            out.sort(Comparator.comparingLong(MessageRecord::getCreatedAt).reversed());
+            return out;
+        }
+
+        /** Staff listing of all messages in a delivery state, newest first. */
+        public List<MessageRecord> forState(DeliveryState filter) {
+            List<MessageRecord> out = new ArrayList<>();
+            for (MessageRecord m : byId.values()) {
+                if (m.getState() == filter) out.add(m);
             }
             out.sort(Comparator.comparingLong(MessageRecord::getCreatedAt).reversed());
             return out;
@@ -1062,6 +1079,9 @@ public final class ChatMessages {
                 alert = null;
             }
 
+            // Retain internal evidence for staff review, including automatically blocked items.
+            messageRecord.setModerationVerdict(verdict);
+
             return Json.obj()
                     .put("success", result.isSuccess())
                     .put("reviewPending", result.isReviewPending())
@@ -1093,8 +1113,6 @@ public final class ChatMessages {
                     .put("isAccept", v.isAccept())
                     .put("isReview", v.isReview())
                     .put("isBlocked", v.isBlocked())
-                    .put("tier", v.getEvaluatedTier())
-                    .put("confidence", v.getConfidence())
                     .put("violationDetails", v.isAccept() ? "" : "This message " + reason.replaceFirst("^it ", "") + ".");
         }
 

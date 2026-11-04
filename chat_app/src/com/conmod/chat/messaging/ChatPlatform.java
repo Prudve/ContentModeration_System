@@ -473,6 +473,7 @@ public final class ChatPlatform {
         void register(HttpServer server, AuthFilter staff) {
             server.createContext("/api/staff/reports", new Reports()).getFilters().add(staff);
             server.createContext("/api/staff/appeals", new Appeals()).getFilters().add(staff);
+            server.createContext("/api/staff/blocked", new Blocked()).getFilters().add(staff);
             server.createContext("/api/staff/messages", new Messages()).getFilters().add(staff);
             server.createContext("/api/staff/restrictions", new Restrictions()).getFilters().add(staff);
             server.createContext("/api/staff/audit", new Audit()).getFilters().add(staff);
@@ -489,6 +490,31 @@ public final class ChatPlatform {
             String v = Json.str(body, key);
             if (v == null || v.isBlank()) throw ChatException.badRequest("MISSING_FIELD", "Missing " + what + ".");
             return v;
+        }
+
+        // ------------------------------------------------------- blocked messages
+
+        /** Staff-only read-only listing of auto-blocked and moderator-rejected messages. */
+        final class Blocked extends JsonRoute {
+            @Override
+            protected void handleJson(HttpExchange ex) throws IOException {
+                HttpUtil.requireMethod(ex, "GET");
+                int limit = 100;
+                try {
+                    limit = Math.max(1, Math.min(200,
+                            Integer.parseInt(HttpUtil.query(ex).getOrDefault("limit", "100"))));
+                } catch (NumberFormatException ignored) { }
+                List<MessageRecord> blocked = m.records().forState(DeliveryState.BLOCKED);
+                List<Json.Raw> items = new ArrayList<>();
+                for (int i = 0; i < Math.min(limit, blocked.size()); i++) {
+                    items.add(Json.raw(blocked.get(i).toStaffJson()));
+                }
+                HttpUtil.sendJson(ex, 200, Json.obj()
+                        .put("success", true)
+                        .put("count", blocked.size())
+                        .put("items", items)
+                        .toJson());
+            }
         }
 
         // ------------------------------------------------------- review queue
