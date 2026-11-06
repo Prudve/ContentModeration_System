@@ -558,7 +558,10 @@ public class ChatHttpServer {
                                 .version(HttpClient.Version.HTTP_1_1)
                                 .connectTimeout(Duration.ofSeconds(2))
                                 .build();
-                        HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:8000/api/context"))
+                        String pyUrl = System.getenv("PYTHON_MODEL_BASE_URL");
+                        if (pyUrl == null || pyUrl.isBlank()) pyUrl = System.getProperty("conmod.model.url", "http://127.0.0.1:8000");
+                        pyUrl = pyUrl.replaceAll("/+$", "");
+                        HttpRequest req = HttpRequest.newBuilder(URI.create(pyUrl + "/api/context"))
                                 .header("Content-Type", "application/json")
                                 .POST(HttpRequest.BodyPublishers.ofString("{\"context\":\"" + finalContext + "\"}"))
                                 .build();

@@ -396,9 +396,18 @@ async function sendMessage() {
             const details = result.verdict?.violationDetails || result.alertMessage;
             appendReviewIncidentAlert(result.alertMessage, details, result.verdict?.confidence, result.verdict?.tier);
             showToast('⏳ Sent to Administrator Desktop Review Queue', 'flagged');
+            const pendingMsg = result.message || result.postedMessage;
+            if (window.ConModSupabase && pendingMsg) {
+                window.ConModSupabase.persistMessage(pendingMsg, state.activeChannelId, 'PENDING_REVIEW');
+                window.ConModSupabase.persistReview(result, pendingMsg);
+            }
         } else {
             // Message ALLOWED cleanly
             showToast('✓ Message posted cleanly', 'clean');
+            const cleanMsg = result.message || result.postedMessage;
+            if (window.ConModSupabase && cleanMsg) {
+                window.ConModSupabase.persistMessage(cleanMsg, state.activeChannelId, 'DELIVERED');
+            }
         }
     } catch (err) {
         console.error('Error posting message:', err);
@@ -445,6 +454,21 @@ async function handleImageFile(file) {
             if (res.status === 401) { location.href = '/login.html'; return; }
             throw new Error(attachment.message || 'Upload rejected');
         }
+
+        // Store attachment into Supabase Storage bucket ('chat-images')
+        if (window.ConModSupabase && window.ConModSupabase.isConfigured()) {
+            try {
+                const sbData = await window.ConModSupabase.uploadImageAttachment(file);
+                if (sbData && sbData.url) {
+                    attachment.url = sbData.url;
+                    attachment.supabaseUrl = sbData.url;
+                    console.log('[Supabase Storage] Image stored in bucket:', sbData.url);
+                }
+            } catch (sbErr) {
+                console.warn('[Supabase Storage] Upload note (local fallback active):', sbErr);
+            }
+        }
+
         state.attachedImage = attachment;
         showToast('Image attached and ready to post! (Subject to image & OCR moderation)', 'clean');
     } catch (err) {

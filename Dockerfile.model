@@ -1,0 +1,30 @@
+# ==============================================================================
+# ConMod - Python FastAPI Neural Inference Microservice (Render Deployment)
+# Auto-fetches model.safetensors from GitHub Releases if not present in Git
+# ==============================================================================
+FROM python:3.11-slim-bookworm
+
+# Install runtime system libraries for OpenCV and EasyOCR
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    libgl1-mesa-glx \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Install Python requirements with CPU-optimized PyTorch
+COPY requirements.txt ./
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu && \
+    pip install --no-cache-dir -r requirements.txt
+
+# Copy model application code
+COPY model ./model
+
+# Default Render port
+ENV PORT=10000
+EXPOSE 10000
+
+# Download model.safetensors from GitHub Releases if missing, then launch uvicorn
+CMD ["sh", "-c", "if [ ! -f model/model.safetensors ]; then echo 'Downloading weights from GitHub Releases...'; curl -L -f -o model/model.safetensors \"${MODEL_WEIGHTS_URL:-https://github.com/Prudve/ContentModeration_System/releases/download/v1.0.0/model.safetensors}\" || echo 'Warning: Could not download weights; using fallback'; fi && exec uvicorn app.main:app --app-dir model --host 0.0.0.0 --port ${PORT:-10000} --workers 1"]

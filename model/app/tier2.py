@@ -1,3 +1,4 @@
+import os
 import time
 from pathlib import Path
 import torch
@@ -15,6 +16,16 @@ device = get_optimal_device()
 torch.set_num_threads(4)
 
 MODEL_DIR = Path(__file__).resolve().parent.parent
+
+# Check for model weights; if missing in cloud deployment, auto-download from URL if configured
+safetensors_file = MODEL_DIR / "model.safetensors"
+if not safetensors_file.exists():
+    weights_url = os.getenv("MODEL_WEIGHTS_URL")
+    if weights_url:
+        import urllib.request
+        print(f"[Tier2] Downloading model weights from {weights_url} ...")
+        urllib.request.urlretrieve(weights_url, str(safetensors_file))
+        print("[Tier2] Download complete!")
 
 tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR)
 

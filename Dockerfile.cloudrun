@@ -1,0 +1,28 @@
+# ==============================================================================
+# ConMod - Python FastAPI Neural Inference Microservice for Google Cloud Run
+# ==============================================================================
+FROM python:3.11-slim-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    libgl1-mesa-glx \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Install dependencies (CPU PyTorch keeps image lean and fast to deploy)
+COPY requirements.txt ./
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu && \
+    pip install --no-cache-dir -r requirements.txt
+
+# Copy model assets and application code
+COPY model ./model
+
+# Cloud Run injects $PORT (default 8080)
+ENV PORT=8080
+EXPOSE 8080
+
+CMD exec uvicorn app.main:app --app-dir model --host 0.0.0.0 --port ${PORT:-8080} --workers 1
+

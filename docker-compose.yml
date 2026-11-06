@@ -1,0 +1,23 @@
+version: '3.8'
+
+services:
+  conmod-platform:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: conmod-platform
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+    restart: unless-stopped
+    volumes:
+      - chat-data:/app/chat_app/data
+      - chat-uploads:/app/chat_app/uploads
+
+volumes:
+  chat-data:
+  chat-uploads:
+

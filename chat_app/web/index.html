@@ -297,6 +297,15 @@
     <!-- 8. Toast Notifications Container -->
     <div class="toast-container" id="toastContainer"></div>
 
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/supabase-config.js"></script>
+    <script src="/js/supabase-auth.js"></script>
+    <script>
+        // Supabase Protected Route Guard
+        if (window.ConModSupabase) {
+            window.ConModSupabase.requireAuth({ staffOnly: false });
+        }
+    </script>
     <script src="/js/chat.js"></script>
     <!-- [ChatApp] Must load after chat.js -->
     <script src="/js/chat-features.js"></script>

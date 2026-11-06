@@ -45,7 +45,20 @@ public class Main {
         GuildManager guildManager = new GuildManager();
         EventBroadcaster eventBroadcaster = new EventBroadcaster();
 
-        PythonPipelineClient pythonClient = new PythonPipelineClient("http://127.0.0.1:8000", uploadDir);
+        String modelBaseUrl = System.getenv("PYTHON_MODEL_BASE_URL");
+        if (modelBaseUrl == null || modelBaseUrl.isBlank()) {
+            modelBaseUrl = System.getenv("PYTHON_MODEL_ENDPOINT");
+            if (modelBaseUrl != null && modelBaseUrl.contains("/api/")) {
+                modelBaseUrl = modelBaseUrl.substring(0, modelBaseUrl.indexOf("/api/"));
+            }
+        }
+        if (modelBaseUrl == null || modelBaseUrl.isBlank()) {
+            modelBaseUrl = System.getProperty("conmod.model.url", "http://127.0.0.1:8000");
+        }
+        modelBaseUrl = modelBaseUrl.replaceAll("/+$", "");
+        System.setProperty("conmod.model.url", modelBaseUrl);
+
+        PythonPipelineClient pythonClient = new PythonPipelineClient(modelBaseUrl, uploadDir);
         LocalRuleEngineFallback fallbackEngine = new LocalRuleEngineFallback();
         CompositeModerationService moderationService = new CompositeModerationService(pythonClient, fallbackEngine);
 
@@ -99,7 +112,7 @@ public class Main {
         System.out.println("   - Academic:      Accept < 0.30 | Review [0.30, 0.800-0.85) | Reject >= 0.800-0.850");
         System.out.println("   - Friendly:      Accept < 0.60 | Review [0.60, 0.970-0.99) | Reject >= 0.970-0.998");
         System.out.println("   - Image Policy:  EasyOCR Text Extraction + Multi-Tier Text Classifier");
-        System.out.println(" Python Model Endpoint: http://127.0.0.1:8000/api/moderate/{text,image}");
+        System.out.println(" Python Model Endpoint: " + System.getProperty("conmod.model.url", "http://127.0.0.1:8000") + "/api/moderate/{text,image}");
         System.out.println(" Server URL:            http://localhost:" + port);
         System.out.println("================================================================================");
     }

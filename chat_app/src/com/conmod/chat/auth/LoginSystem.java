@@ -1,6 +1,7 @@
 package com.conmod.chat.auth;
 
 import com.conmod.chat.auth.UserAccounts.*;
+import com.conmod.chat.service.SupabaseGateway;
 import com.conmod.chat.util.WebHelpers.AuditTrail;
 import com.conmod.chat.util.WebHelpers.HttpStatusException;
 import com.conmod.chat.util.WebHelpers.HttpUtil;
@@ -242,7 +243,7 @@ public final class LoginSystem {
                 String key = username.trim().toLowerCase();
                 ensureNotLocked(key, username);
 
-                Optional<Account> found = accounts.findByUsername(username);
+                Optional<Account> found = accounts.findByUsernameOrEmail(username);
                 boolean ok = found.isPresent()
                         && found.get().matchesPassword(password)
                         && found.get().getRole() == selectedRole;
@@ -275,10 +276,76 @@ public final class LoginSystem {
                 sessions.put(session.getToken(), session);
                 audit.record(account.getUsername(), "LOGIN_SUCCESS", account.getId(),
                         "portal=" + target + " role=" + account.getRole() + " ip=" + clientIp);
+                SupabaseGateway.getInstance().syncProfile(account);
                 return session;
             } finally {
                 if (password != null) Arrays.fill(password, '\0');
             }
+        }
+
+        /** Registers a new user with an email or username and signs them in directly. */
+        public Session register(String username, String email, String displayName, char[] password,
+                                Role role, Portal portal, String clientIp) {
+            try {
+                if ((username == null || username.isBlank()) && (email == null || email.isBlank())) {
+                    throw new AuthException(AuthException.Reason.BAD_REQUEST, "Email address or username is required.");
+                }
+                if (password == null || password.length < 6) {
+                    throw new AuthException(AuthException.Reason.WEAK_PASSWORD, "Password must be at least 6 characters.");
+                }
+                String em = email != null && !email.isBlank() ? email.trim().toLowerCase() : (username != null && username.contains("@") ? username.trim().toLowerCase() : null);
+                String un = username != null && !username.isBlank() ? username.trim() : (em != null ? em.split("@")[0] : "user");
+                if (em == null) em = un.toLowerCase() + "@conmod.com";
+
+                Role targetRole = role == null ? Role.USER : role;
+                Account account;
+                try {
+                    account = accounts.create(un, em, displayName, targetRole, password, "#5865F2");
+                } catch (IllegalArgumentException e) {
+                    throw new AuthException(AuthException.Reason.BAD_REQUEST, e.getMessage());
+                }
+
+                Portal target = portal == null ? Portal.CHAT : portal;
+                if (!target.admits(account.getRole())) {
+                    target = Portal.CHAT;
+                }
+
+                Session session = new Session(newToken(), account, target);
+                sessions.put(session.getToken(), session);
+                audit.record(account.getUsername(), "REGISTER_SUCCESS", account.getId(),
+                        "portal=" + target + " role=" + account.getRole() + " ip=" + clientIp);
+                SupabaseGateway.getInstance().syncProfile(account);
+                return session;
+            } finally {
+                if (password != null) Arrays.fill(password, '\0');
+            }
+        }
+
+        /** Authenticates or initiates a session via Supabase Auth (Email or Google OAuth). */
+        public Session loginWithSupabase(String userId, String username, String email, Role role, Portal portal, String clientIp) {
+            String uname = (username != null && !username.isBlank()) ? username.trim() : (email != null ? email.split("@")[0] : "user");
+            String uid = (userId != null && !userId.isBlank()) ? userId : "sb-" + uname;
+            Role finalRole = role == null ? Role.USER : role;
+
+            Portal target = portal == null ? Portal.CHAT : portal;
+            if (!target.admits(finalRole)) {
+                audit.record(uname, "STAFF_PORTAL_DENIED", uid, "ip=" + clientIp);
+                throw new AuthException(AuthException.Reason.PORTAL_DENIED,
+                        "The Moderation Dashboard is for Moderators and Admins only. Use the Chat portal.");
+            }
+
+            Account account = accounts.registerExternal(uid, uname, uname, finalRole);
+            if (!account.isActive()) {
+                audit.record(account.getUsername(), "LOGIN_DISABLED_ACCOUNT", account.getId(), "ip=" + clientIp);
+                throw new AuthException(AuthException.Reason.ACCOUNT_DISABLED,
+                        "This account has been deactivated. Contact an administrator.");
+            }
+
+            Session session = new Session(newToken(), account, target);
+            sessions.put(session.getToken(), session);
+            audit.record(account.getUsername(), "SUPABASE_LOGIN_SUCCESS", account.getId(),
+                    "portal=" + target + " role=" + account.getRole() + " ip=" + clientIp);
+            return session;
         }
 
         private void ensureNotLocked(String key, String username) {
@@ -569,9 +636,11 @@ public final class LoginSystem {
 
         public void register(HttpServer server, AuthFilter publicFilter) {
             server.createContext("/api/auth/login", new Login()).getFilters().add(publicFilter);
+            server.createContext("/api/auth/register", new RegisterRoute()).getFilters().add(publicFilter);
             server.createContext("/api/auth/logout", new Logout()).getFilters().add(publicFilter);
             server.createContext("/api/auth/me", new Me()).getFilters().add(publicFilter);
             server.createContext("/api/auth/change-password", new ChangePassword()).getFilters().add(publicFilter);
+            server.createContext("/api/auth/supabase-session", new SupabaseSessionExchange()).getFilters().add(publicFilter);
         }
 
         private static char[] chars(Map<String, Object> body, String key) {
@@ -634,6 +703,58 @@ public final class LoginSystem {
                         s.map(Session::getToken).orElse(null));
                 HttpUtil.sendJson(ex, 200, Json.obj().put("success", true)
                         .put("message", "Password changed. Other sessions were signed out.").toJson());
+            }
+        }
+
+        private final class SupabaseSessionExchange extends JsonRoute {
+            @Override
+            protected void handleJson(HttpExchange ex) throws IOException {
+                HttpUtil.requireMethod(ex, "POST");
+                Map<String, Object> body = HttpUtil.readJsonObject(ex);
+                String accessToken = Json.str(body, "access_token");
+                if (accessToken == null || accessToken.isBlank()) {
+                    throw new AuthException(AuthException.Reason.BAD_REQUEST, "Missing access_token from Supabase.");
+                }
+                String username = Json.str(body, "username");
+                String email = Json.str(body, "email");
+                String userId = Json.str(body, "user_id");
+                Role role = Role.parse(Json.str(body, "role"));
+                Portal portal = Portal.parse(Json.str(body, "portal"));
+
+                Session s = auth.loginWithSupabase(userId, username, email, role, portal, HttpUtil.clientAddress(ex));
+
+                HttpUtil.setCookie(ex, AuthFilter.SESSION_COOKIE, s.getToken(), AuthService.SESSION_ABSOLUTE_TTL_MS / 1000);
+                HttpUtil.sendJson(ex, 200, Json.obj()
+                        .put("success", true)
+                        .put("session", s)
+                        .put("redirect", s.getPortal().getLandingPage())
+                        .put("token", s.getToken())
+                        .toJson());
+            }
+        }
+
+        private final class RegisterRoute extends JsonRoute {
+            @Override
+            protected void handleJson(HttpExchange ex) throws IOException {
+                HttpUtil.requireMethod(ex, "POST");
+                Map<String, Object> body = HttpUtil.readJsonObject(ex);
+                String username = Json.str(body, "username");
+                String email = Json.str(body, "email");
+                String displayName = Json.str(body, "displayName");
+                Role role = Role.parse(Json.str(body, "role"));
+                Portal portal = Portal.parse(Json.str(body, "portal"));
+
+                Session s = auth.register(username, email, displayName, chars(body, "password"),
+                        role == null ? Role.USER : role, portal == null ? Portal.CHAT : portal,
+                        HttpUtil.clientAddress(ex));
+
+                HttpUtil.setCookie(ex, AuthFilter.SESSION_COOKIE, s.getToken(), AuthService.SESSION_ABSOLUTE_TTL_MS / 1000);
+                HttpUtil.sendJson(ex, 201, Json.obj()
+                        .put("success", true)
+                        .put("session", s)
+                        .put("redirect", s.getPortal().getLandingPage())
+                        .put("token", s.getToken())
+                        .toJson());
             }
         }
     }

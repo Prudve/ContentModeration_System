@@ -17,6 +17,7 @@ import com.conmod.chat.service.EventBroadcaster;
 import com.conmod.chat.service.GuildManager;
 import com.conmod.chat.service.MessagePostingResult;
 import com.conmod.chat.service.MessageService;
+import com.conmod.chat.service.SupabaseGateway;
 import com.conmod.chat.util.WebHelpers.AuditTrail;
 import com.conmod.chat.util.WebHelpers.HttpStatusException;
 import com.conmod.chat.util.WebHelpers.Json;
@@ -630,8 +631,13 @@ public final class ChatMessages {
             Files.write(target, data);
 
             String safeName = sanitiseName(originalName, ext);
+            String uploadUrl = "/uploads/" + storedName;
+            String cdnUrl = SupabaseGateway.getInstance().uploadImage(data, storedName, mime);
+            if (cdnUrl != null && !cdnUrl.isBlank()) {
+                uploadUrl = cdnUrl;
+            }
             ContentAttachment att = new ContentAttachment(
-                    "att-" + UUID.randomUUID().toString().substring(0, 8), safeName, "/uploads/" + storedName, mime, data.length);
+                    "att-" + UUID.randomUUID().toString().substring(0, 8), safeName, uploadUrl, mime, data.length);
             uploads.put(att.getId(), new Upload(att, ownerId, target));
             audit.record(ownerId, "IMAGE_UPLOADED", att.getId(), mime + " " + data.length + " bytes");
             return att;
@@ -1081,6 +1087,12 @@ public final class ChatMessages {
 
             // Retain internal evidence for staff review, including automatically blocked items.
             messageRecord.setModerationVerdict(verdict);
+
+            // Supabase BFF Persistence (Zero-exposure backend sync)
+            SupabaseGateway.getInstance().syncMessage(messageRecord);
+            if (result.isReviewPending() && result.getReviewId() != null) {
+                SupabaseGateway.getInstance().syncReview(result.getReviewId(), messageRecord, verdict);
+            }
 
             return Json.obj()
                     .put("success", result.isSuccess())

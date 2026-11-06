@@ -1,0 +1,27 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# Core Web Framework
+fastapi
+uvicorn[standard]
+python-multipart
+websockets
+gradio
+
+# Machine Learning & NLP (CPU-optimized for fast builds)
+torch
+torchvision
+transformers
+accelerate
+datasets
+
+# Image Processing & OCR
+easyocr
+opencv-python-headless
+Pillow
+
+# Data Processing
+pandas
+numpy
+scikit-learn
+tqdm
+

@@ -9,6 +9,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/supabase-config.js"></script>
+    <script src="/js/supabase-auth.js"></script>
 </head>
 <!-- Owner: Engineering Team - U1 Login (messaging and staff portal sign-in screens) -->
 <body class="auth-page">
@@ -37,12 +40,18 @@
             </div>
         </div>
 
-        <!-- Login form -->
+        <!-- Auth mode switcher (Sign In vs Register) -->
+        <div class="auth-mode-switch" style="display:flex; border-radius:6px; background:#202225; padding:3px; margin-bottom:14px;">
+            <button type="button" id="tabModeLogin" style="flex:1; padding:8px; border:none; border-radius:4px; font-weight:600; font-size:13px; cursor:pointer; background:#5865F2; color:#fff;">Sign In</button>
+            <button type="button" id="tabModeRegister" style="flex:1; padding:8px; border:none; border-radius:4px; font-weight:600; font-size:13px; cursor:pointer; background:transparent; color:#b9bbbe;">Create Account</button>
+        </div>
+
+        <!-- Login / Register form -->
         <form id="loginForm" class="auth-form" novalidate>
             <div class="auth-alert" id="loginAlert" role="alert" hidden></div>
 
             <fieldset class="role-field">
-                <legend class="auth-label">Sign in as</legend>
+                <legend class="auth-label" id="roleLegend">Sign in as</legend>
                 <div class="role-options">
                     <label class="role-option"><input type="radio" name="role" value="USER" checked><span>User</span></label>
                     <label class="role-option"><input type="radio" name="role" value="MODERATOR"><span>Moderator</span></label>
@@ -50,29 +59,54 @@
                 </div>
             </fieldset>
 
-            <label class="auth-label" for="username">Username <span class="req">*</span></label>
-            <input class="auth-input" id="username" name="username" autocomplete="username" required maxlength="32">
+            <!-- Sign-in Fields -->
+            <div id="loginFields">
+                <label class="auth-label" for="username">Email or Username <span class="req">*</span></label>
+                <input class="auth-input" id="username" name="username" autocomplete="username" placeholder="e.g. user@gmail.com or alice@conmod.com" required maxlength="64">
 
-            <label class="auth-label" for="password">Password <span class="req">*</span></label>
-            <div class="auth-password">
-                <input class="auth-input" id="password" name="password" type="password" autocomplete="current-password" required maxlength="64">
-                <button type="button" class="auth-peek" id="peekBtn" aria-label="Show password">Show</button>
+                <label class="auth-label" for="password">Password <span class="req">*</span></label>
+                <div class="auth-password">
+                    <input class="auth-input" id="password" name="password" type="password" autocomplete="current-password" required maxlength="64">
+                    <button type="button" class="auth-peek" id="peekBtn" aria-label="Show password">Show</button>
+                </div>
+
+                <button type="button" class="auth-link" id="openChangePw">Change password</button>
+                <button type="submit" class="auth-btn full" id="loginBtn">Log In</button>
             </div>
 
-            <button type="button" class="auth-link" id="openChangePw">Change password</button>
+            <!-- Registration Fields (shown when Create Account tab is active) -->
+            <div id="registerFields" hidden>
+                <label class="auth-label" for="regEmail">Email Address <span class="req">*</span></label>
+                <input class="auth-input" id="regEmail" type="email" placeholder="e.g. user@gmail.com" maxlength="64">
 
-            <button type="submit" class="auth-btn full" id="loginBtn">Log In</button>
+                <label class="auth-label" for="regUsername">Username <span style="font-size:11px; color:#888;">(Optional)</span></label>
+                <input class="auth-input" id="regUsername" placeholder="e.g. alex2026 (defaults to email prefix)" maxlength="32">
 
-            <details class="demo-accounts">
-                <summary>Demo accounts (lab build)</summary>
+                <label class="auth-label" for="regDisplayName">Display Name <span style="font-size:11px; color:#888;">(Optional)</span></label>
+                <input class="auth-input" id="regDisplayName" placeholder="e.g. Alex" maxlength="32">
+
+                <label class="auth-label" for="regPassword">Password <span class="req">*</span></label>
+                <div class="auth-password">
+                    <input class="auth-input" id="regPassword" type="password" minlength="6" maxlength="64" placeholder="At least 6 characters">
+                    <button type="button" class="auth-peek" id="peekRegBtn" aria-label="Show password">Show</button>
+                </div>
+
+                <button type="submit" class="auth-btn full" id="registerBtn" style="margin-top:14px; background:#57F287; color:#1e1f22; font-weight:700;">Create Account & Sign In</button>
+            </div>
+
+            <details class="demo-accounts" style="margin-top:16px;">
+                <summary>Demo accounts & Email sign-in</summary>
                 <table>
-                    <tr><th>Username</th><th>Password</th><th>Role</th></tr>
-                    <tr><td>alice</td><td>Alice#2026</td><td>User</td></tr>
-                    <tr><td>bob</td><td>Bob#2026x</td><td>User</td></tr>
-                    <tr><td>mod_alex</td><td>Mod#2026x</td><td>Moderator</td></tr>
-                    <tr><td>mod_sam</td><td>Mod#2026y</td><td>Moderator</td></tr>
-                    <tr><td>admin</td><td>Admin#2026</td><td>Admin</td></tr>
+                    <tr><th>Email / Username</th><th>Password</th><th>Role</th></tr>
+                    <tr><td><code>alice@conmod.com</code> (or <code>alice</code>)</td><td>Alice#2026</td><td>User</td></tr>
+                    <tr><td><code>bob@conmod.com</code> (or <code>bob</code>)</td><td>Bob#2026x</td><td>User</td></tr>
+                    <tr><td><code>mod_alex@conmod.com</code> (or <code>mod_alex</code>)</td><td>Mod#2026x</td><td>Moderator</td></tr>
+                    <tr><td><code>mod_sam@conmod.com</code> (or <code>mod_sam</code>)</td><td>Mod#2026y</td><td>Moderator</td></tr>
+                    <tr><td><code>admin@conmod.com</code> (or <code>admin</code>)</td><td>Admin#2026</td><td>Admin</td></tr>
                 </table>
+                <p style="margin:8px 0 0 0; font-size:11px; color:#888;">
+                    🔒 <strong>Zero-Exposure Security</strong>: All database persistence and authentication are handled securely server-side.
+                </p>
             </details>
         </form>
 
@@ -191,16 +225,96 @@
         lockTimer = setInterval(tick, 1000);
     }
 
-    // ---------------------------------------------------------------- login
+    // ---------------------------------------------------------------- Auth mode switch
+    let currentAuthMode = 'login';
+    const tabModeLogin = $('tabModeLogin');
+    const tabModeRegister = $('tabModeRegister');
+    const loginFields = $('loginFields');
+    const registerFields = $('registerFields');
+    const roleLegend = $('roleLegend');
+
+    function setAuthMode(mode) {
+        currentAuthMode = mode;
+        hideAlert(alertBox);
+        if (mode === 'register') {
+            tabModeRegister.style.background = '#5865F2';
+            tabModeRegister.style.color = '#fff';
+            tabModeLogin.style.background = 'transparent';
+            tabModeLogin.style.color = '#b9bbbe';
+            loginFields.hidden = true;
+            registerFields.hidden = false;
+            if (roleLegend) roleLegend.textContent = 'Account type';
+            $('authTitle').textContent = 'Create your account';
+            $('authSubtitle').textContent = 'Join ConMod Chat and start messaging with AI-powered moderation.';
+            $('regEmail').focus();
+        } else {
+            tabModeLogin.style.background = '#5865F2';
+            tabModeLogin.style.color = '#fff';
+            tabModeRegister.style.background = 'transparent';
+            tabModeRegister.style.color = '#b9bbbe';
+            loginFields.hidden = false;
+            registerFields.hidden = true;
+            if (roleLegend) roleLegend.textContent = 'Sign in as';
+            $('authTitle').textContent = 'Welcome back!';
+            $('authSubtitle').textContent = 'Sign in to access ConMod Chat.';
+            $('username').focus();
+        }
+    }
+
+    if (tabModeLogin) tabModeLogin.addEventListener('click', () => setAuthMode('login'));
+    if (tabModeRegister) tabModeRegister.addEventListener('click', () => setAuthMode('register'));
+
+    // ---------------------------------------------------------------- form submit (login or register)
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
         hideAlert(alertBox);
+        const role = (form.querySelector('input[name="role"]:checked') || {}).value || 'USER';
+
+        if (currentAuthMode === 'register') {
+            const email = $('regEmail').value.trim();
+            const username = $('regUsername').value.trim();
+            const displayName = $('regDisplayName').value.trim();
+            const password = $('regPassword').value;
+
+            if (!email) {
+                showAlert(alertBox, 'Enter your email address.');
+                $('regEmail').focus();
+                return;
+            }
+            if (!password || password.length < 6) {
+                showAlert(alertBox, 'Password must be at least 6 characters.');
+                $('regPassword').focus();
+                return;
+            }
+
+            const btn = $('registerBtn');
+            btn.disabled = true;
+            btn.textContent = 'Creating account...';
+
+            try {
+                const r = await postJson('/api/auth/register', {
+                    email, username, displayName, password, role, portal
+                });
+                if (r.ok) {
+                    location.href = r.data.redirect || (portal === 'staff' ? '/staff.html' : '/index.html');
+                    return;
+                }
+                showAlert(alertBox, r.data.message || 'Registration failed.');
+            } catch (err) {
+                showAlert(alertBox, 'Cannot reach the server. Is the Java platform running?');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Create Account & Sign In';
+            }
+            return;
+        }
+
+        // Login flow
         const username = $('username').value.trim();
         const password = $('password').value;
-        const role = (form.querySelector('input[name="role"]:checked') || {}).value;
 
         if (!username || !password) {
-            showAlert(alertBox, 'Enter your username and password.');
+            showAlert(alertBox, 'Enter your email or username and password.');
             (username ? $('password') : $('username')).focus();
             return;
         }
@@ -208,6 +322,7 @@
         const btn = $('loginBtn');
         btn.disabled = true;
         btn.textContent = 'Signing in...';
+
         try {
             const r = await postJson('/api/auth/login', { username, password, role, portal });
             if (r.ok) {
@@ -230,6 +345,16 @@
             }
         }
     });
+
+    const peekRegBtn = $('peekRegBtn');
+    if (peekRegBtn) {
+        peekRegBtn.addEventListener('click', () => {
+            const pw = $('regPassword');
+            const show = pw.type === 'password';
+            pw.type = show ? 'text' : 'password';
+            peekRegBtn.textContent = show ? 'Hide' : 'Show';
+        });
+    }
 
     $('peekBtn').addEventListener('click', () => {
         const pw = $('password');

@@ -1,0 +1,26 @@
+# ==============================================================================
+# ConMod - Java Chat Platform & Supabase BFF Gateway (for Render Deployment)
+# Lightweight, memory-efficient (<120MB RAM), fits comfortably on Render Free Tier
+# ==============================================================================
+
+# Stage 1: Build Java Sources
+FROM eclipse-temurin:21-jdk-jammy AS builder
+WORKDIR /app
+COPY chat_app/src ./chat_app/src
+RUN mkdir -p chat_app/bin && \
+    javac -encoding UTF-8 -d chat_app/bin $(find chat_app/src -name "*.java")
+
+# Stage 2: Minimal Production JRE Runtime
+FROM eclipse-temurin:21-jre-jammy
+WORKDIR /app
+
+# Copy compiled classes & web assets
+COPY --from=builder /app/chat_app/bin ./chat_app/bin
+COPY chat_app/web ./chat_app/web
+RUN mkdir -p chat_app/data chat_app/uploads
+
+ENV PORT=8080
+EXPOSE 8080
+
+CMD ["sh", "-c", "exec java -Dfile.encoding=UTF-8 -cp chat_app/bin com.conmod.chat.Main ${PORT:-8080}"]
+

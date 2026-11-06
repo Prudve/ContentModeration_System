@@ -9,6 +9,15 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/js/supabase-config.js"></script>
+    <script src="/js/supabase-auth.js"></script>
+    <script>
+        // Supabase Protected Staff Route Guard
+        if (window.ConModSupabase) {
+            window.ConModSupabase.requireAuth({ staffOnly: true });
+        }
+    </script>
     <style>
         .cm-evidence { margin: 14px 0; border: 1px solid var(--border, #354052); border-radius: 12px; padding: 12px 14px; background: rgba(110, 135, 170, .06); }
         .cm-evidence summary { cursor: pointer; font-weight: 700; padding: 2px 0 8px; }
@@ -454,6 +463,9 @@
             me = data.session.account;
             if (!me.isStaff) { location.href = '/login.html?portal=staff&denied=1'; return; }
             $('staffWho').textContent = `Signed in as ${me.displayName} (${me.roleLabel})`;
+            if (window.ConModSupabase && me) {
+                window.ConModSupabase.syncProfile(me);
+            }
         } catch (e) {
             return;
         }

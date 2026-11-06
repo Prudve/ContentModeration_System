@@ -79,6 +79,9 @@
             const data = await api.get('/api/auth/me');
             M.session = data.session;
             M.account = data.session.account;
+            if (window.ConModSupabase && M.account) {
+                window.ConModSupabase.syncProfile(M.account);
+            }
         } catch (e) {
             return false;
         }

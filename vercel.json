@@ -1,0 +1,15 @@
+{
+  "outputDirectory": "chat_app/web",
+  "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://YOUR-RENDER-BACKEND.onrender.com/api/:path*"
+    },
+    {
+      "source": "/uploads/:path*",
+      "destination": "https://YOUR-RENDER-BACKEND.onrender.com/uploads/:path*"
+    }
+  ]
+}
+

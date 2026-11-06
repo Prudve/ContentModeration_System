@@ -4,6 +4,17 @@ $ErrorActionPreference = "Stop"
 $ProjectDir = $PSScriptRoot
 Set-Location $ProjectDir
 
+# Load .env variables if present
+if (Test-Path "$ProjectDir\.env") {
+    Get-Content "$ProjectDir\.env" | ForEach-Object {
+        $line = $_.Trim()
+        if ($line -and -not $line.StartsWith("#") -and $line.Contains("=")) {
+            $parts = $line.Split("=", 2)
+            [Environment]::SetEnvironmentVariable($parts[0].Trim(), $parts[1].Trim(), "Process")
+        }
+    }
+}
+
 Write-Host "======================================================================" -ForegroundColor Cyan
 Write-Host " ConMod Platform Windows PowerShell Startup" -ForegroundColor Cyan
 Write-Host "======================================================================" -ForegroundColor Cyan
@@ -87,16 +98,17 @@ Write-Host "   Staff Moderation Portal  : http://localhost:8080/staff.html" -For
 Write-Host "   FastAPI Swagger Docs     : http://127.0.0.1:8000/docs" -ForegroundColor Cyan
 Write-Host "   FastAPI ReDoc Docs       : http://127.0.0.1:8000/redoc" -ForegroundColor Cyan
 Write-Host "----------------------------------------------------------------------" -ForegroundColor DarkGray
-Write-Host "   Pre-Seeded Demo Accounts:" -ForegroundColor White
-Write-Host "     - Users       : alice  /  bob      (Password: UserPass123!)" -ForegroundColor Gray
-Write-Host "     - Moderators  : mod_alex / mod_sam (Password: StaffPass123!)" -ForegroundColor Gray
-Write-Host "     - Admin       : admin              (Password: AdminPass123!)" -ForegroundColor Gray
+Write-Host "   Pre-Seeded Demo Accounts (Login via Email or Username):" -ForegroundColor White
+Write-Host "     - Users       : alice@conmod.com (or alice) / bob@conmod.com (or bob) (Pw: Alice#2026 / Bob#2026x)" -ForegroundColor Gray
+Write-Host "     - Moderators  : mod_alex@conmod.com / mod_sam@conmod.com              (Pw: Mod#2026x / Mod#2026y)" -ForegroundColor Gray
+Write-Host "     - Admin       : admin@conmod.com (or admin)                           (Pw: Admin#2026)" -ForegroundColor Gray
+Write-Host "     - New Users   : Click 'Create Account' on login page with any email!" -ForegroundColor Gray
 Write-Host "======================================================================" -ForegroundColor Green
 Write-Host "Press Ctrl+C to stop both servers.`n" -ForegroundColor Yellow
 
 try {
     # 7. Launch Java Server in foreground
-    java -Dfile.encoding=UTF-8 -cp "$ProjectDir\chat_app\bin" com.conmod.chat.Main 8080
+    & java "-Dfile.encoding=UTF-8" -cp "$ProjectDir\chat_app\bin" com.conmod.chat.Main 8080
 } finally {
     Write-Host "`nStopping background Python ML service (PID $($pyProc.Id))..." -ForegroundColor Yellow
     Stop-Process -Id $pyProc.Id -ErrorAction SilentlyContinue

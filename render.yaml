@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: conmod-backend
+    env: docker
+    dockerfilePath: ./Dockerfile.backend
+    plan: free
+    region: oregon
+    healthCheckPath: /api/auth/me
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: PYTHON_MODEL_BASE_URL
+        sync: false # Set to your Google Cloud Run service URL
+      - key: SUPABASE_URL
+        sync: false # Set to your Supabase project URL
+      - key: SUPABASE_ANON_KEY
+        sync: false # Set to your Supabase anon key
