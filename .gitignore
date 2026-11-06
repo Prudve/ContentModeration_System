@@ -148,6 +148,8 @@ htmlcov/
 # ==============================================================================
 chat_app/bin/
 chat_app/uploads/
+tools/
+*.exe
 # Runtime accounts (password hashes), chat audit log, and feedback logs
 chat_app/data/
 chat_app/test-bin/

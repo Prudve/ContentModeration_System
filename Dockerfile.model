@@ -28,3 +28,4 @@ EXPOSE 10000
 
 # Download model.safetensors from GitHub Releases if missing, then launch uvicorn
 CMD ["sh", "-c", "if [ ! -f model/model.safetensors ]; then echo 'Downloading weights from GitHub Releases...'; curl -L -f -o model/model.safetensors \"${MODEL_WEIGHTS_URL:-https://github.com/Prudve/ContentModeration_System/releases/download/v1.0.0/model.safetensors}\" || echo 'Warning: Could not download weights; using fallback'; fi && exec uvicorn app.main:app --app-dir model --host 0.0.0.0 --port ${PORT:-10000} --workers 1"]
+
